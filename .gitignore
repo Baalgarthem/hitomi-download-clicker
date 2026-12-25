@@ -2,3 +2,19 @@ node_modules/
 docs/
 desktop.ini
 *.ico
+
+# >>> reglas locales: Windows y temporales >>>
+*.ini
+Thumbs.db
+ehthumbs.db
+IconCache.db
+*.tmp
+*.temp
+*.cache
+*.crdownload
+*.part
+*.bak
+*.swp
+*.swo
+~$*
+# <<< reglas locales: Windows y temporales <<<
