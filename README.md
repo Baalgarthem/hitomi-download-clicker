@@ -1,8 +1,17 @@
 # 🚀 Hitomi Clicker & Downloader
 
-**Hitomi Clicker** es un UserScript avanzado y automatizado diseñado para simplificar la descarga y organización de cómics y doujins en [Hitomi.la](https://hitomi.la/).
+**Hitomi Clicker** reúne las pestañas de [Hitomi](https://hitomi.la/) o [nhentai](https://nhentai.net/) en un panel de descargas. Cada sitio mantiene sus propias pestañas, preferencias e historial. El nombre del userscript se conserva para que el gestor reconozca las actualizaciones.
 
-El script escanea todas tus pestañas abiertas, detecta los enlaces de descarga y renombra los archivos descargados de forma limpia, estructurada y sin duplicados.
+## Cómo usarlo en cada sitio
+
+| Sitio | Panel | Descarga | Metadatos |
+| --- | --- | --- | --- |
+| Hitomi | **Hitomi DL** | Clic directo en el botón de descarga. La casilla **Formato .cbz** cambia la extensión sugerida. | Artistas, grupos, serie, personajes y etiquetas. |
+| nhentai | **nhentai DL** | Elige **ZIP** o **CBZ** en el panel. Se pulsa la opción correspondiente del menú nativo **Download**. Torrent queda fuera de la automatización. | Título principal, artistas, grupos, parodias, personajes, etiquetas, idiomas y categorías. |
+
+Puedes abrir el panel desde un listado. En nhentai solo entran en la cola las fichas `/g/<id>/` con el botón disponible. Abrir el desplegable por sí solo deja la ficha pendiente. Si falta el formato elegido, revisa la ficha y vuelve a escanear.
+
+La insignia registra el clic que inicia la descarga. El navegador o el servidor pueden imponer el nombre final. Para solicitar la misma galería en el otro formato, activa **Re-descargar**.
 
 ---
 
@@ -40,18 +49,18 @@ No necesitas ir pestaña por pestaña. Desde cualquier pestaña abierta puedes p
 
 - El script recuerda qué páginas ya fueron descargadas (incluso si cierras y vuelves a abrir el navegador).
 - Si una pestaña ya se procesó, la marca con un distintivo verde **✓ Descargado** y evita descargas duplicadas.
-- ¿Quieres volver a descargar? Usa el botón **⚡ Clic Forzado** en el menú modal.
+- ¿Quieres volver a descargar? Usa el botón **⚡ Re-descargar** en el menú modal.
 
 ---
 
 ## 📖 Guía de Uso Paso a Paso
 
-1. **Abre tus cómics favoritos** en diferentes pestañas de Hitomi.la.
-2. **Haz clic en la pastilla flotante** `Hitomi DL` (ubicada en la esquina inferior derecha).
+1. **Abre las galerías** en distintas pestañas del mismo sitio.
+2. **Haz clic en la pastilla flotante** `Hitomi DL` o `nhentai DL` (ubicada en la esquina inferior derecha).
 3. **Revisa el menú emergente**:
    - Ajusta o edita el **Autor** o **Título** si lo deseas.
    - Haz clic en `🏷️ Tags` si quieres añadir etiquetas como `┃ girls blonde`.
-   - Activa `📦 Renombrar a .cbz` si prefieres ese formato.
+   - En Hitomi puedes activar la casilla `.cbz`. En nhentai elige `ZIP` o `CBZ`.
 4. **Presiona ▶ Iniciar Descarga**: El script recorrerá todas las pestañas seleccionadas descargando los archivos con sus nombres configurados.
 
 > 💡 **Seleccionar / Deseleccionar Todo**: Usa la casilla maestra en la parte superior del menú emergente para alternar instantáneamente la selección de todas las pestañas.
@@ -69,10 +78,16 @@ No necesitas ir pestaña por pestaña. Desde cualquier pestaña abierta puedes p
 
 ---
 
+## Desarrollo y pruebas
+
+Usa Node.js 20 o posterior, `npm install` y `npm run build`. El archivo instalable se genera en `dist/hitomi-download-clicker.user.js` con la versión existente.
+
+`npm test` vuelve a compilar y prueba el archivo generado en Chrome con páginas locales y archivos de prueba. Para usar Edge en PowerShell, establece `$env:BROWSER_CHANNEL = "msedge"` antes de ejecutar las pruebas.
+
 ## 📚 Documentación Técnica y Pedagógica
 
 Para desarrolladores, programadores novatos o interesados en la arquitectura del proyecto:
-- 🍩 **[Guía Pedagógica: Intercepción y Renombrado de Descargas](docs/guia-intercepcion-descargas.md)**: Explicación didáctica con analogías simples sobre la intercepción en 8 capas, resolución del error de extensión `.cbz`/`.zip` y el flujo estandarizado en 4 pasos.
+- 🍩 **[Guía Pedagógica: Intercepción y Renombrado de Descargas](docs/guia-intercepcion-descargas.md)**: Explicación didáctica con analogías simples sobre la intercepción de archivos, resolución del error de extensión `.cbz`/`.zip` y el flujo estandarizado en 4 pasos.
 - 💾 **[Guía Pedagógica: Persistencia de Configuración](docs/guia-persistencia-configuracion.md)**: Explicación de almacenamiento persistente (`GM_getValue`/`GM_setValue`), la analogía de la pizarra vs el cuaderno y wrappers con fallback a `localStorage`.
 - 🛠️ **[Documentación de Funciones](docs/funciones.md)**: Desglose por módulos de todas las funciones de `download.js`, `tags.js`, `author.js`, `dom.js` y `presence.js`.
 - 🏗️ **[Diario de Desarrollo y Changelog](docs/desarrollo.md)**: Historial completo de versiones y decisiones de diseño.

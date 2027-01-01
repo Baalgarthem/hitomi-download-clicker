@@ -1,13 +1,13 @@
 {
   "name": "hitomi-download-clicker",
-  "version": "2.12.1",
-  "description": "Recorre pestañas abiertas de Hitomi y ejecuta descargas automáticas organizando archivos en 3 componentes: 「Autor/Grupo」 Título ┃ tags. Incluye edición de autor y título por ítem, fallback a grupo/Unknown, selección de delimitadores, extensión .cbz, sufijos 【Serie】 y personajes 【Personaje1 Personaje2】, y menú modal con IPC.",
+  "version": "2.13.0",
+  "description": "Recorre pestañas abiertas de Hitomi y nhentai y ejecuta descargas automáticas organizando archivos en 3 componentes: 「Autor/Grupo」 Título ┃ tags. Incluye edición de autor y título por ítem, fallback a grupo/Unknown, selección de delimitadores, extensión .cbz, sufijos 【Serie】 y personajes 【Personaje1 Personaje2】, y menú modal con IPC.",
   "main": "dist/hitomi-download-clicker.user.js",
   "directories": {
     "doc": "docs"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node build.js && node --test src/tests/sites.test.cjs",
     "build": "node build.js",
     "publish": "node build.js --publish",
     "push": "node build.js --push",
@@ -17,6 +17,7 @@
   "keywords": [
     "userscript",
     "hitomi",
+    "nhentai",
     "download",
     "clicker",
     "automation"
@@ -25,6 +26,7 @@
   "license": "MIT",
   "type": "commonjs",
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1"
   }
 }

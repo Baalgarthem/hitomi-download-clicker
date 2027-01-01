@@ -8,8 +8,6 @@ export const esperar = milisegundos => new Promise(resolver => setTimeout(resolv
 
 export const obtenerHora = () => `[${new Date().toTimeString().slice(0, 8)}]`;
 
-export const esPaginaHitomi = () => /^https?:\/\/(?:www\.)?hitomi\.la\//i.test(location.href);
-
 export function normalizarUrl(url) {
   if (!url || typeof url !== "string") return "";
   try {
@@ -168,5 +166,8 @@ export function eliminarValorGM(clave) {
   defaultStorage.delete(clave);
 }
 
-
-
+/** @param {import('../sites/site-strategy.js').SiteMenu} menu */
+export function renderSiteIcon({ icon, name }) {
+  if (icon) return `<img src="${escapeHtml(icon)}" class="hitomi-logo-img" alt="${escapeHtml(name)}" />`;
+  return `<span class="hitomi-logo-img hitomi-logo-letter" aria-hidden="true">${escapeHtml(name[0])}</span>`;
+}

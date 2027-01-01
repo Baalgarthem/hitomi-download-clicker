@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         Hitomi Clicker
 // @namespace    https://github.com/Baalgarthem/
-// @version      2.12.1
-// @description  Recorre pestañas abiertas de Hitomi y ejecuta descargas automáticas organizando archivos en 3 componentes: 「Autor/Grupo」 Título ┃ tags. Incluye edición de autor y título por ítem, fallback automático a grupo o Unknown en N/A, selección de delimitadores, extensión .cbz, sufijo de serie 【Serie】 y personajes 【Personaje1 Personaje2】, y menú modal de confirmación con IPC.
+// @version      2.13.0
+// @description  Recorre pestañas abiertas de Hitomi y nhentai y ejecuta descargas automáticas organizando archivos en 3 componentes: 「Autor/Grupo」 Título ┃ tags. Incluye edición de autor y título por ítem, fallback automático a grupo o Unknown en N/A, selección de delimitadores, extensión .cbz, sufijo de serie 【Serie】 y personajes 【Personaje1 Personaje2】, y menú modal de confirmación con IPC.
 // @author       Baalgarthem
 // @icon         https://raw.githubusercontent.com/Baalgarthem/hitomi-download-clicker/principal/media/hitomi-logo.ico
 // @downloadURL  https://raw.githubusercontent.com/Baalgarthem/hitomi-download-clicker/principal/dist/hitomi-download-clicker.user.js
 // @updateURL    https://raw.githubusercontent.com/Baalgarthem/hitomi-download-clicker/principal/dist/hitomi-download-clicker.user.js
 // @match        https://hitomi.la/*
+// @match        https://nhentai.net/*
 // @grant        GM_addStyle
 // @grant        GM_setValue
 // @grant        GM_getValue
@@ -19,27 +20,11 @@
 // @license      MIT
 // ==/UserScript==
 
-/*
-╔══════════════════════════════════════════════════════════════════════╗
-║                         HITOMI CLICKER                              ║
-╚══════════════════════════════════════════════════════════════════════╝
-
-PROPÓSITO DEL SCRIPT
-────────────────────
-Este script automatiza una tarea repetitiva dentro de Hitomi.la:
-1. Detecta todas las pestañas abiertas pertenecientes al dominio Hitomi.
-2. Comprueba si cada página contiene el botón real de descarga.
-3. Extrae el autor/artista de la página y lo formatea entre comillas japonesas 「xxxx」.
-4. Permite al usuario elegir qué etiquetas concatenar al nombre del archivo con el formato ┃ + tags.
-5. Muestra un popup/modal de confirmación con las pestañas detectadas, selección múltiple por rango y selector de tags.
-6. Almacena memoria estructurada de URLs descargadas y re-descargadas.
-7. Permite re-escanear pestañas, activar descarga forzada o limpiar la memoria.
-*/
-
+import { activeSite } from './sites/registry.js';
 import { ID_PESTANA, CLAVES } from './config/constants.js';
-import { esPaginaHitomi, obtenerHora } from './utils/dom.js';
+import { obtenerHora, guardarValorGM } from './utils/dom.js';
 import { publicarEstadoPestana, eliminarPresenciaPestana, limpiarRegistrosPestanasAntiguas } from './core/presence.js';
-import { ejecutarOrdenDescarga, interceptarDescargasNativas, limpiarAtributosDescargaInvalidos } from './core/download.js';
+import { ejecutarOrdenDescarga, interceptarDescargasNativas } from './core/download.js';
 
 import { aplicarEstilosModal } from './ui/modal.js';
 import { aplicarEstilosPastilla, montarPastilla } from './ui/pill.js';
@@ -65,130 +50,56 @@ function registrarObservadorDOM() {
 }
 
 function registrarEscuchadorOrdenesIPC() {
-  try {
-    if (typeof GM_addValueChangeListener !== "undefined") {
-      GM_addValueChangeListener(
-        CLAVES.orden,
-        async (_clave, _valorAnterior, valorNuevo, cambioRemoto) => {
-          if (!cambioRemoto || !valorNuevo || typeof valorNuevo !== "object") {
-            return;
-          }
+  const listeners = new Map([
+    [CLAVES.orden, async order => {
+      if (order.pestañaDestino !== ID_PESTANA) return;
+      const result = await ejecutarOrdenDescarga(order.nonce, order);
+      guardarValorGM(CLAVES.respuesta(order.nonce, ID_PESTANA), result);
+    }],
+    [CLAVES.pingPresencia, ping => {
+      if (ping.solicitante !== ID_PESTANA) return publicarEstadoPestana();
+    }],
+    [CLAVES.ordenCerrarPestanas, order => {
+      if (!Array.isArray(order.ids) || !order.ids.includes(ID_PESTANA)) return;
+      setTimeout(() => window.close(), 100);
+    }]
+  ]);
 
-          const { pestañaDestino, nonce, forzar, tagsSeleccionados, personajesSeleccionados, estiloSeparador, tituloPersonalizado, autorPersonalizado } = valorNuevo;
-          if (pestañaDestino !== ID_PESTANA) {
-            return;
-          }
+  async function dispatch(key, value) {
+    if (!value || typeof value !== "object") return;
+    try {
+      await listeners.get(key)?.(value);
+    } catch (error) {
+      console.error("Error al procesar orden entre pestañas:", error);
+    }
+  }
 
-          const resultado = await ejecutarOrdenDescarga(nonce, {
-            forzar: !!forzar,
-            tagsSeleccionados: tagsSeleccionados || [],
-            personajesSeleccionados: personajesSeleccionados || [],
-            estiloSeparador: estiloSeparador || (typeof GM_getValue !== "undefined" ? GM_getValue(CLAVES.estiloSeparador, "pipe") : "pipe"),
-            tituloPersonalizado: tituloPersonalizado || null,
-            autorPersonalizado: autorPersonalizado || null
-          });
-
-          try {
-            if (typeof GM_setValue !== "undefined") {
-              GM_setValue(CLAVES.respuesta(nonce, ID_PESTANA), resultado);
-            }
-          } catch (e) {
-            console.error("Error al devolver respuesta de orden:", e);
-          }
-        }
-      );
-
-      // Escuchador de ping de presencia global para normalizar pestañas remotas
-      GM_addValueChangeListener(
-        CLAVES.pingPresencia,
-        async (_clave, _valorAnterior, valorNuevo, cambioRemoto) => {
-          if (!cambioRemoto || !valorNuevo || typeof valorNuevo !== "object") {
-            return;
-          }
-          if (valorNuevo.solicitante !== ID_PESTANA) {
-            await publicarEstadoPestana(true);
-          }
-        }
-      );
-      // Escuchador de orden para cerrar pestañas procesadas
-      GM_addValueChangeListener(
-        CLAVES.ordenCerrarPestanas,
-        (_clave, _valorAnterior, valorNuevo, cambioRemoto) => {
-          if (!cambioRemoto || !valorNuevo || typeof valorNuevo !== "object") {
-            return;
-          }
-          const { ids } = valorNuevo;
-          if (Array.isArray(ids) && ids.includes(ID_PESTANA)) {
-            setTimeout(() => {
-              try {
-                window.close();
-              } catch (e) {
-                console.warn("No se pudo cerrar la pestaña automáticamente por orden remota:", e);
-              }
-            }, 100);
-          }
-        }
-      );
-    } else if (typeof window !== "undefined" && window.addEventListener) {
-      window.addEventListener("storage", async (e) => {
-        if (e.key === CLAVES.orden && e.newValue) {
-          try {
-            const valorNuevo = JSON.parse(e.newValue);
-            if (valorNuevo && typeof valorNuevo === "object" && valorNuevo.pestañaDestino === ID_PESTANA) {
-              const { nonce, forzar, tagsSeleccionados, personajesSeleccionados, estiloSeparador, tituloPersonalizado, autorPersonalizado } = valorNuevo;
-              const resultado = await ejecutarOrdenDescarga(nonce, {
-                forzar: !!forzar,
-                tagsSeleccionados: tagsSeleccionados || [],
-                personajesSeleccionados: personajesSeleccionados || [],
-                estiloSeparador: estiloSeparador || "pipe",
-                tituloPersonalizado: tituloPersonalizado || null,
-                autorPersonalizado: autorPersonalizado || null
-              });
-              if (typeof GM_setValue !== "undefined") {
-                GM_setValue(CLAVES.respuesta(nonce, ID_PESTANA), resultado);
-              } else {
-                localStorage.setItem(CLAVES.respuesta(nonce, ID_PESTANA), resultado);
-              }
-            }
-          } catch { }
-        } else if (e.key === CLAVES.pingPresencia && e.newValue) {
-          try {
-            const valorNuevo = JSON.parse(e.newValue);
-            if (valorNuevo && typeof valorNuevo === "object" && valorNuevo.solicitante !== ID_PESTANA) {
-              await publicarEstadoPestana(true);
-            }
-          } catch { }
-        } else if (e.key === CLAVES.ordenCerrarPestanas && e.newValue) {
-          try {
-            const valorNuevo = JSON.parse(e.newValue);
-            if (valorNuevo && typeof valorNuevo === "object" && Array.isArray(valorNuevo.ids)) {
-              if (valorNuevo.ids.includes(ID_PESTANA)) {
-                setTimeout(() => {
-                  try {
-                    window.close();
-                  } catch (err) {
-                    console.warn("No se pudo cerrar la pestaña automáticamente por orden storage:", err);
-                  }
-                }, 100);
-              }
-            }
-          } catch { }
-        }
+  if (typeof GM_addValueChangeListener !== "undefined") {
+    for (const key of listeners.keys()) {
+      GM_addValueChangeListener(key, (_, previous, value, remote) => {
+        if (remote) dispatch(key, value);
       });
     }
-  } catch (e) {
-    console.error("Error en escuchador de órdenes:", e);
+    return;
   }
+
+  window.addEventListener("storage", event => {
+    if (!event.newValue || !listeners.has(event.key)) return;
+    try {
+      dispatch(event.key, JSON.parse(event.newValue));
+    } catch (error) {
+      console.warn("Orden de pestaña inválida:", error);
+    }
+  });
 }
 
 function iniciarScript() {
-  if (!esPaginaHitomi()) return;
+  if (!activeSite) return;
 
   aplicarEstilosPastilla();
   aplicarEstilosModal();
 
   interceptarDescargasNativas();
-  limpiarAtributosDescargaInvalidos();
   limpiarRegistrosPestanasAntiguas();
 
   montarPastilla();
@@ -196,7 +107,7 @@ function iniciarScript() {
   registrarObservadorDOM();
   registrarEscuchadorOrdenesIPC();
 
-  console.info(obtenerHora(), "Hitomi Clicker iniciado con soporte para Tags ┃ + tags y descarga nativa de autor", {
+  console.info(obtenerHora(), `${activeSite.menu.name} DL iniciado`, {
     pestaña: ID_PESTANA,
     pagina: location.href
   });

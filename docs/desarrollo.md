@@ -2,6 +2,35 @@
 
 Este documento registra los cambios introducidos en el código, documentando la justificación de las decisiones y cómo los módulos interactúan entre sí. Siguiendo las directrices del archivo `AGENTS.md`, cada vez que se modifique o añada un módulo, se debe registrar aquí.
 
+## Versión 2.13.0 (Estrategias de Hitomi y nhentai)
+
+### Contrato y registro de sitios
+- `src/sites/site-strategy.js` define las operaciones de detección, lectura de metadatos, resolución de acciones y reconocimiento de clics manuales. `SiteMenu` declara identidad, categorías, nombre del campo de serie y formatos disponibles.
+- `src/sites/registry.js` compara protocolo y dominio y entrega una estrategia por pestaña. `src/index.js` declara los dos patrones de URL, evita iniciar la interfaz en otros dominios y usa los mismos manejadores de órdenes con GM y localStorage.
+
+### Estrategia de Hitomi
+- `src/sites/hitomi.js` reúne los selectores, el saneamiento del título y la detección del botón directo. `prepareLinks` y `isDownload` protegen la navegación del lector. Conservar el identificador `hitomi` mantiene los nombres de las claves existentes.
+
+### Estrategia de nhentai
+- `src/sites/nhentai.js` busca fichas de galería con un botón visible `#download`. Obtiene el título de `.pretty` y clasifica los enlaces de `#tags` por ruta. Lee `.name` sin incluir el contador, el número de páginas ni la fecha de subida.
+- `resolveAction` reutiliza el menú abierto o pulsa su disparador y espera el renderizado dentro de `#download-wrapper`. Solo el elemento ZIP o CBZ solicitado puede iniciar una orden. Abrir el menú, pulsar Torrent o carecer del formato elegido deja intacto el historial.
+
+### Metadatos y nombres
+- `src/core/gallery.js` entrega a `presence.js` y `download.js` un modelo común a partir de la estrategia inyectada. `src/core/author.js` resuelve artista, grupo o Unknown. `src/core/tags.js` compone el nombre con etiquetas, serie o parodias y personajes.
+
+### Estado y comunicación entre pestañas
+- `src/config/constants.js` separa memoria, opciones, identidad, presencia y órdenes por sitio. `src/core/presence.js` limita la lista y el cierre a las pestañas de ese sitio, envía URL y formato y descarta ediciones si cambia la galería.
+- `src/core/download.js` comprueba la URL al ejecutar la orden y tras resolver el control. Registra la acción cuando recibe el clic, conserva el formato elegido para enlaces generados y evita interceptar controles del propio panel. El resultado indica el inicio de la descarga.
+
+### Interfaz
+- `src/ui/pill.js`, `src/ui/modal.js` y `src/utils/dom.js` usan el contrato del menú para mostrar la identidad del sitio, la casilla de extensión de Hitomi o el selector ZIP/CBZ de nhentai y los grupos disponibles. El submenú permite seleccionar etiquetas, categorías, idiomas, artistas y grupos. Parodias ocupa el sufijo de serie.
+- `src/ui/badge.js` asocia el distintivo al botón estable cuando el usuario elige un formato en el menú temporal. Solo actualiza su texto cuando cambia el estado para evitar ciclos del observador.
+
+### Verificación y publicación
+- `src/tests/sites.test.cjs` prueba el archivo de distribución en Chrome con páginas locales y descargas de prueba. Incluye navegación, aislamiento, órdenes entre pestañas, bloqueo, redescarga, ausencia de formato y exclusión de Torrent. `playwright-core` es una dependencia de desarrollo.
+- Se probó también el bloque HTML suministrado por el usuario en un navegador local. Queda pendiente verificar el nombre final que entrega el servidor real con el gestor de userscripts.
+- Se sincronizaron la cabecera, `package.json`, `package-lock.json` y el bundle con la versión 2.13.0 autorizada. `AGENTS.md` conserva la versión en compilaciones futuras salvo solicitud expresa.
+
 ## Versión 2.12.1 (Ajuste de Secuencia Ergonómica de Botones en Pie de Modal)
 - **Reordenamiento Ergonómico en Footer (`src/ui/modal.js`)**:
   - Establecida la secuencia exacta de botones en el pie del modal:

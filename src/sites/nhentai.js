@@ -1,0 +1,130 @@
+import { SiteStrategy } from './site-strategy.js';
+
+const fields = new Map([
+  ["artist", "artists"], ["group", "groups"], ["parody", "series"],
+  ["character", "characters"], ["tag", "tags"], ["category", "categories"],
+  ["language", "languages"]
+]);
+
+const triggerSelector = 'button#download[aria-haspopup="menu"]';
+const itemSelector = 'button.download-menu-item[role="menuitem"]';
+const formats = ["zip", "cbz"];
+
+function isGallery(doc) {
+  return /^\/g\/\d+\/?$/.test(doc.location.pathname);
+}
+
+function enabled(element) {
+  return element && !element.matches(":disabled, [aria-disabled='true'], .disabled");
+}
+
+function getMenu(trigger) {
+  const wrapper = trigger.closest("#download-wrapper");
+  if (wrapper) return wrapper.querySelector('.download-menu[role="menu"]');
+  const sibling = trigger.nextElementSibling;
+  return sibling?.matches('.download-menu[role="menu"]') ? sibling : null;
+}
+
+function getFormat(item) {
+  const format = item.textContent.trim().toLowerCase();
+  return formats.includes(format) ? format : null;
+}
+
+function readTag(link) {
+  const name = link.querySelector(".name");
+  if (name) return name.textContent.trim();
+
+  // Some layouts only wrap the count. Keep digits belonging to the name.
+  const copy = link.cloneNode(true);
+  copy.querySelectorAll(".count").forEach(node => node.remove());
+  return copy.textContent.trim().replace(/\s+/g, " ");
+}
+
+export class NHentaiStrategy extends SiteStrategy {
+  constructor() {
+    super("nhentai", "nhentai.net", {
+      name: "nhentai",
+      seriesLabel: "Parodias",
+      formats,
+      tagGroups: [
+        { key: "tags", label: "Etiquetas" },
+        { key: "categories", label: "Categorías" },
+        { key: "languages", label: "Idiomas" },
+        { key: "artists", label: "Artistas" },
+        { key: "groups", label: "Grupos" }
+      ]
+    });
+  }
+
+  readMetadata(doc) {
+    const values = Object.fromEntries(Array.from(fields.values(), key => [key, new Set()]));
+    const root = doc.querySelector("#tags") ?? doc;
+    for (const link of root.querySelectorAll(".tag-container .tags a[href]")) {
+      const field = fields.get(link.pathname.split("/")[1]);
+      if (!field || link.origin !== doc.location.origin) continue;
+      const name = readTag(link);
+      if (name) values[field].add(name);
+    }
+    return Object.fromEntries(Object.entries(values).map(([key, names]) => [key, [...names]]));
+  }
+
+  readTitle(doc) {
+    const heading = doc.querySelector("#info h1.title, #info h1, #info-block h1, h1.title");
+    const title = heading?.querySelector(".pretty")?.textContent.trim() ||
+      heading?.textContent.trim() || doc.title;
+    return title.replace(/\s*[\-|–—┃]\s*nhentai(?:\.net)?\b.*$/i, "").replace(/\s+/g, " ").trim();
+  }
+
+  findDownloadButton(doc, isVisible) {
+    if (!isGallery(doc)) return null;
+    const trigger = doc.querySelector(triggerSelector);
+    return enabled(trigger) && isVisible(trigger) ? trigger : null;
+  }
+
+  async resolveAction(trigger, format, isVisible) {
+    if (!formats.includes(format) || !enabled(trigger)) return null;
+
+    const findItem = () => {
+      const items = getMenu(trigger)?.querySelectorAll(itemSelector) ?? [];
+      return Array.from(items).find(item => getFormat(item) === format && enabled(item) && isVisible(item));
+    };
+
+    if (trigger.getAttribute("aria-expanded") !== "true" && !findItem()) trigger.click();
+    const item = findItem();
+    if (item) return item;
+
+    // Svelte creates the menu after the opener's click, sometimes on a later render.
+    return new Promise(resolve => {
+      const finish = result => {
+        clearTimeout(timer);
+        observer.disconnect();
+        resolve(result);
+      };
+      const observer = new MutationObserver(() => {
+        const action = findItem();
+        if (action) finish(action);
+      });
+      const timer = setTimeout(() => finish(findItem() ?? null), 1500);
+      observer.observe(trigger.parentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+    });
+  }
+
+  getManualAction(element) {
+    const item = element.closest(itemSelector);
+    if (!enabled(item) || !isGallery(item.ownerDocument)) return null;
+    const trigger = item.ownerDocument.querySelector(triggerSelector);
+    const format = getFormat(item);
+    if (!trigger || !format || !getMenu(trigger)?.contains(item)) return null;
+    return { trigger, format };
+  }
+
+  isDownload(element, isProgrammatic, reference) {
+    if (!isGallery(element.ownerDocument) || element.tagName !== "A") return false;
+    const href = element.getAttribute("href") || "";
+    const name = reference || element.getAttribute("download") || "";
+    if (/\.torrent\b|\/torrent\/|^magnet:/i.test(href + " " + name)) return false;
+    return /\.(zip|cbz)(?:[?#]|$)/i.test(name) ||
+      /\.(zip|cbz)(?:[?#]|$)/i.test(href) ||
+      (isProgrammatic && href.startsWith("blob:"));
+  }
+}

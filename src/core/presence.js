@@ -3,48 +3,62 @@
 // ─────────────────────────────────────────────
 
 import { CONFIGURACION, CLAVES, ID_PESTANA, ESTADO } from '../config/constants.js';
-import { esPaginaHitomi, elementoVisible, esperar, obtenerHora, leerValorGM, guardarValorGM, eliminarValorGM } from '../utils/dom.js';
-import { obtenerMemoriaPaginasProcesadas, obtenerEstadoPaginaProcesada, guardarPaginaProcesada } from './memory.js';
+import { normalizarUrl, elementoVisible, esperar, obtenerHora, leerValorGM, guardarValorGM, eliminarValorGM } from '../utils/dom.js';
+import { obtenerMemoriaPaginasProcesadas, obtenerEstadoPaginaProcesada } from './memory.js';
 import { buscarBotonDescarga, ejecutarOrdenDescarga } from './download.js';
-import { marcarBotonComoProcesado } from '../ui/badge.js';
+import { marcarBotonComoProcesado, resetearEstadoBotonDescarga } from '../ui/badge.js';
 import { mostrarEstado } from '../ui/pill.js';
-import { extraerNombreAutor, obtenerAutorOEstadoInicial } from './author.js';
-import { extraerTagsPagina, limpiarTituloBase, extraerSeriePagina, extraerPersonajesPagina } from './tags.js';
-
+import { readGallery } from './gallery.js';
+import { activeSite } from '../sites/registry.js';
+import { defaultStorage } from './storage.js';
 
 let publicandoEstado = false;
+const galleryUrls = new Map();
 
-export async function publicarEstadoPestana(forzar = false) {
-  if (!esPaginaHitomi() || publicandoEstado) return;
+// A client-side navigation can reuse both the tab ID and the native button.
+function syncGallery(id, url) {
+  const current = normalizarUrl(url);
+  const previous = galleryUrls.get(id);
+  galleryUrls.set(id, current);
+  if (!previous || previous === current) return;
+  ESTADO.autoresEditadosPorPestana.delete(id);
+  ESTADO.titulosEditadosPorPestana.delete(id);
+  ESTADO.tagsSeleccionadosPorPestana.delete(id);
+  ESTADO.personajesSeleccionadosPorPestana.delete(id);
+  if (id === ID_PESTANA) {
+    ESTADO.ultimoNombreFinal = null;
+    ESTADO.archiveFormat = null;
+  }
+}
+
+export async function publicarEstadoPestana() {
+  if (!activeSite || publicandoEstado) return;
   publicandoEstado = true;
 
   try {
     const boton = await buscarBotonDescarga({ intentos: 3, pausa: 80 });
-    const memoria = obtenerMemoriaPaginasProcesadas();
-    const estadoActual = obtenerEstadoPaginaProcesada(location.href, memoria);
-
-    if (boton && estadoActual.procesada) {
-      marcarBotonComoProcesado(boton, estadoActual.esForzada);
+    if (!boton || !elementoVisible(boton)) {
+      if (leerValorGM(CLAVES.presencia(ID_PESTANA), 0)) eliminarPresenciaPestana();
+      return;
     }
 
-    const tieneBoton = (boton && elementoVisible(boton)) ? 1 : 0;
-    const autorDetectado = obtenerAutorOEstadoInicial();
-    const tituloLimpio = limpiarTituloBase(document.title || location.href, autorDetectado);
-    const tagsDisponibles = extraerTagsPagina();
-    const serieDetectada = extraerSeriePagina();
-    const personajesDetectados = extraerPersonajesPagina();
-    const ahora = Date.now();
+    syncGallery(ID_PESTANA, location.href);
+    const estadoActual = obtenerEstadoPaginaProcesada(location.href);
+    if (estadoActual.procesada) {
+      marcarBotonComoProcesado(boton, estadoActual.esForzada);
+    } else if (boton.hasAttribute("data-hitomi-procesado")) {
+      resetearEstadoBotonDescarga();
+    }
 
-    guardarValorGM(CLAVES.presencia(ID_PESTANA), tieneBoton);
+    const gallery = readGallery(activeSite, document);
     guardarValorGM(CLAVES.urlPestana(ID_PESTANA), location.href);
-    guardarValorGM(CLAVES.tituloPestana(ID_PESTANA), tituloLimpio);
-    guardarValorGM(CLAVES.autorPestana(ID_PESTANA), autorDetectado);
-    guardarValorGM(CLAVES.tagsPestana(ID_PESTANA), tagsDisponibles);
-    guardarValorGM(CLAVES.seriePestana(ID_PESTANA), serieDetectada);
-    guardarValorGM(CLAVES.personajesPestana(ID_PESTANA), personajesDetectados);
-    guardarValorGM(CLAVES.timestampPestana(ID_PESTANA), ahora);
-
-    ESTADO.ultimoEstadoPublicado = tieneBoton;
+    guardarValorGM(CLAVES.tituloPestana(ID_PESTANA), gallery.titulo);
+    guardarValorGM(CLAVES.autorPestana(ID_PESTANA), gallery.autor);
+    guardarValorGM(CLAVES.tagsPestana(ID_PESTANA), gallery.tagsDisponibles);
+    guardarValorGM(CLAVES.seriePestana(ID_PESTANA), gallery.serie);
+    guardarValorGM(CLAVES.personajesPestana(ID_PESTANA), gallery.personajesDisponibles);
+    guardarValorGM(CLAVES.timestampPestana(ID_PESTANA), Date.now());
+    guardarValorGM(CLAVES.presencia(ID_PESTANA), 1);
   } catch (e) {
     console.error("Error al publicar estado de pestaña:", e);
   } finally {
@@ -52,24 +66,23 @@ export async function publicarEstadoPestana(forzar = false) {
   }
 }
 
+function removeTab(id) {
+  const keys = [
+    CLAVES.presencia, CLAVES.urlPestana, CLAVES.tituloPestana, CLAVES.autorPestana,
+    CLAVES.tagsPestana, CLAVES.seriePestana, CLAVES.personajesPestana, CLAVES.timestampPestana
+  ];
+  for (const key of keys) eliminarValorGM(key(id));
+}
+
 export function eliminarPresenciaPestana() {
-  try {
-    eliminarValorGM(CLAVES.presencia(ID_PESTANA));
-    eliminarValorGM(CLAVES.urlPestana(ID_PESTANA));
-    eliminarValorGM(CLAVES.tituloPestana(ID_PESTANA));
-    eliminarValorGM(CLAVES.autorPestana(ID_PESTANA));
-    eliminarValorGM(CLAVES.tagsPestana(ID_PESTANA));
-    eliminarValorGM(CLAVES.seriePestana(ID_PESTANA));
-    eliminarValorGM(CLAVES.personajesPestana(ID_PESTANA));
-    eliminarValorGM(CLAVES.timestampPestana(ID_PESTANA));
-  } catch { }
+  removeTab(ID_PESTANA);
 }
 
 export function obtenerInformacionPestanas(incluirProcesadas = false) {
   try {
-    const prefijo = "hitomi_presencia_";
+    const prefijo = CLAVES.presencia("");
     const memoria = obtenerMemoriaPaginasProcesadas();
-    const todasLasClaves = (typeof GM_listValues !== "undefined") ? GM_listValues() : Object.keys(localStorage);
+    const todasLasClaves = defaultStorage.listKeys();
     const resultado = [];
 
     for (let i = 0; i < todasLasClaves.length; i++) {
@@ -81,7 +94,8 @@ export function obtenerInformacionPestanas(incluirProcesadas = false) {
       if (!tieneBoton) continue;
 
       const url = leerValorGM(CLAVES.urlPestana(id), "");
-      if (!url) continue;
+      if (!url || !url.startsWith(`https://${activeSite.host}/`)) continue;
+      syncGallery(id, url);
 
       const estado = obtenerEstadoPaginaProcesada(url, memoria);
       const titulo = leerValorGM(CLAVES.tituloPestana(id), url);
@@ -122,7 +136,8 @@ export async function recorrerPestanasDescarga(pastilla, listaIds = null, opcion
 
   try {
     const pestañasInfo = obtenerInformacionPestanas(forzar);
-    let pestañas = listaIds || pestañasInfo.map(p => p.id);
+    const selected = listaIds && new Set(listaIds);
+    const pestañas = pestañasInfo.filter(p => !selected || selected.has(p.id));
 
     if (!pestañas.length) {
       mostrarEstado(pastilla, "Sin pestañas", "error");
@@ -130,32 +145,28 @@ export async function recorrerPestanasDescarga(pastilla, listaIds = null, opcion
     }
 
     let procesadas = 0;
+    let unavailable = 0;
     const estiloSeparador = leerValorGM(CLAVES.estiloSeparador, "pipe");
 
-    for (const idPestana of pestañas) {
+    const format = leerValorGM(CLAVES.usarCbz, false) ? "cbz" : "zip";
+    for (const { id: idPestana, url } of pestañas) {
       const nonce = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const tagsSeleccionados = ESTADO.tagsSeleccionadosPorPestana.get(idPestana) || [];
       const personajesSeleccionados = ESTADO.personajesSeleccionadosPorPestana.get(idPestana) || [];
       const tituloPersonalizado = ESTADO.titulosEditadosPorPestana.get(idPestana) || null;
       const autorPersonalizado = ESTADO.autoresEditadosPorPestana.get(idPestana) || null;
+      const order = {
+        pestañaDestino: idPestana, url, nonce, forzar, format, tagsSeleccionados,
+        personajesSeleccionados, estiloSeparador, tituloPersonalizado, autorPersonalizado
+      };
       let respuesta = null;
 
       if (idPestana === ID_PESTANA) {
-        respuesta = await ejecutarOrdenDescarga(nonce, { forzar, tagsSeleccionados, personajesSeleccionados, estiloSeparador, tituloPersonalizado, autorPersonalizado });
+        respuesta = await ejecutarOrdenDescarga(nonce, order);
       } else {
         const claveRespuesta = CLAVES.respuesta(nonce, idPestana);
         eliminarValorGM(claveRespuesta);
-
-        guardarValorGM(CLAVES.orden, {
-          pestañaDestino: idPestana,
-          nonce,
-          forzar,
-          tagsSeleccionados,
-          personajesSeleccionados,
-          estiloSeparador,
-          tituloPersonalizado,
-          autorPersonalizado
-        });
+        guardarValorGM(CLAVES.orden, order);
 
         const inicio = Date.now();
         while (Date.now() - inicio < CONFIGURACION.tiempoRespuestaPestana) {
@@ -169,19 +180,16 @@ export async function recorrerPestanasDescarga(pastilla, listaIds = null, opcion
 
       console.info(obtenerHora(), `Pestaña ${idPestana} (forzar=${forzar}, local=${idPestana === ID_PESTANA}):`, respuesta);
 
-      if (respuesta === "correcto") {
-        const url = leerValorGM(CLAVES.urlPestana(idPestana), location.href);
-        if (url) {
-          guardarPaginaProcesada(url, forzar);
-        }
-        procesadas++;
-      }
+      if (respuesta === "correcto") procesadas++;
+      if (respuesta === "formato_no_disponible") unavailable++;
 
       await esperar(CONFIGURACION.tiempoEntreOrdenes);
     }
 
-    if (procesadas > 0) {
-      mostrarEstado(pastilla, `${procesadas} completadas`, "correcto");
+    if (unavailable) {
+      mostrarEstado(pastilla, `${format.toUpperCase()} no disponible en ${unavailable}`, "error");
+    } else if (procesadas > 0) {
+      mostrarEstado(pastilla, `${procesadas} iniciada${procesadas === 1 ? "" : "s"}`, "correcto");
     } else {
       mostrarEstado(pastilla, forzar ? "Sin acciones" : "Sin pendientes", "error");
     }
@@ -193,8 +201,8 @@ export async function recorrerPestanasDescarga(pastilla, listaIds = null, opcion
 
 export function limpiarRegistrosPestanasAntiguas() {
   try {
-    const prefijoUrl = "hitomi_url_";
-    const todasLasClaves = (typeof GM_listValues !== "undefined") ? GM_listValues() : Object.keys(localStorage);
+    const prefijoUrl = CLAVES.urlPestana("");
+    const todasLasClaves = defaultStorage.listKeys();
     const clavesUrl = todasLasClaves.filter(clave => clave.startsWith(prefijoUrl));
     const ahora = Date.now();
     const UMBRAL_EXPIRACION_MS = 60000; // 60 segundos de inactividad máxima
@@ -206,13 +214,7 @@ export function limpiarRegistrosPestanasAntiguas() {
       const caducado = (id !== ID_PESTANA) && (timestamp > 0) && (ahora - timestamp > UMBRAL_EXPIRACION_MS);
 
       if (presencia === null || presencia === 0 || caducado) {
-        eliminarValorGM(clave);
-        eliminarValorGM(CLAVES.presencia(id));
-        eliminarValorGM(CLAVES.tituloPestana(id));
-        eliminarValorGM(CLAVES.autorPestana(id));
-        eliminarValorGM(CLAVES.tagsPestana(id));
-        eliminarValorGM(CLAVES.seriePestana(id));
-        eliminarValorGM(CLAVES.timestampPestana(id));
+        removeTab(id);
       }
     }
   } catch (e) {
@@ -221,7 +223,7 @@ export function limpiarRegistrosPestanasAntiguas() {
 }
 
 /**
- * Emite un mensaje IPC de sincronización a todas las pestañas de Hitomi abiertas en el navegador.
+ * Emite un mensaje IPC de sincronización a todas las pestañas abiertas del sitio activo en el navegador.
  * Cada pestaña activa responderá actualizando su título, autor, tags y presencia.
  * @param {boolean} modoForzado - Si es true, incluye pestañas ya procesadas en la lista devuelta.
  * @returns {Promise<Array>} Lista normalizada y actualizada de pestañas detectadas.
@@ -239,7 +241,7 @@ export async function solicitarSincronizacionGlobalPestanas(modoForzado = false)
   }
 
   // Publicar inmediatamente el estado de la pestaña actual
-  await publicarEstadoPestana(true);
+  await publicarEstadoPestana();
 
   // Pausa corta para permitir que las otras pestañas procesen el evento IPC y publiquen sus estados
   await esperar(180);
@@ -252,7 +254,7 @@ export async function solicitarSincronizacionGlobalPestanas(modoForzado = false)
 }
 
 /**
- * Cierra todas las pestañas de Hitomi abiertas que tengan la etiqueta de procesadas (descargadas "✓ Descargado" o re-descargadas "✓ Re-descargado").
+ * Cierra todas las pestañas abiertas del sitio activo que tengan la etiqueta de procesadas (descargadas "✓ Descargado" o re-descargadas "✓ Re-descargado").
  * Emite una orden global por IPC a las pestañas remotas y cierra la pestaña local si también está procesada.
  * @returns {number} Cantidad de pestañas que fueron ordenadas a cerrar.
  */

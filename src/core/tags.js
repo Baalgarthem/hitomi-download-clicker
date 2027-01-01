@@ -2,9 +2,9 @@
 // Extracción de Tags y Formateo Personalizado (┃ / ⟨⟩ / [] / ())
 // ─────────────────────────────────────────────
 
-import { CONFIGURACION, ESTILOS_SEPARADOR, CLAVES } from '../config/constants.js';
+import { ESTILOS_SEPARADOR, CLAVES } from '../config/constants.js';
 import { sanearNombreArchivoFileSystem, leerValorGM } from '../utils/dom.js';
-import { extraerNombreAutor, formatearNombreAutor, obtenerAutorOEstadoInicial } from './author.js';
+import { formatearNombreAutor } from './author.js';
 
 
 /**
@@ -24,53 +24,6 @@ export function limpiarNombreTag(rawTag = "") {
 }
 
 /**
- * Limpia estrictamente el título base del cómic eliminando el nombre del sitio web (Hitomi.la)
- * y reduciendo cualquier 'by <autor>' redundante para evitar duplicaciones.
- * Ejemplo: "Good Teachers 4 by nodo | Hitomi.la" -> "Good Teachers 4"
- * @param {string} rawTitle - Título bruto de la página o documento.
- * @param {string} autorNombre - Nombre del autor detectado.
- * @returns {string} Título base completamente limpio.
- */
-export function limpiarTituloBase(rawTitle = "", autorNombre = "") {
-  let titulo = (rawTitle || "").trim();
-
-  // Si el título viene vacío, es genérico del sitio o es una URL, buscar en elementos H1 del DOM
-  if (!titulo || /^(?:hitomi(?:\.la)?|read online at hitomi(?:\.la)?)$/i.test(titulo) || titulo.startsWith("http")) {
-    const elH1 = typeof document !== "undefined" ? document.querySelector("h1 a, #gallery-brand a, .gallery-info h1, h1") : null;
-    if (elH1 && elH1.textContent) {
-      titulo = elH1.textContent.trim();
-    }
-  }
-
-  if (!titulo && typeof document !== "undefined") {
-    titulo = document.title || location.href || "";
-  }
-
-  // 1. Eliminar sufijos del sitio web (ej. | Hitomi.la, - Hitomi.la, / Hitomi.la, ┃ Hitomi.la)
-  titulo = titulo.replace(/\s*[\|║\-\/┃]\s*Hitomi(?:\.la)?.*$/i, "").trim();
-  titulo = titulo.replace(/^Read online at Hitomi(?:\.la)?\s*[\|║\-\/┃]\s*/i, "").trim();
-
-  // 2. Eliminar cualquier etiqueta 「...」 o corchete de serie 【...】 preexistente en el cuerpo del título
-  titulo = titulo.replace(/「[^」]+」/g, "").replace(/【[^】]+】/g, "").trim();
-
-  // 3. Eliminar 'by <autor>' o 'por <autor>' si está presente al final o dentro del título
-  const autorLimpio = (autorNombre || "").trim();
-  if (autorLimpio) {
-    const regexByAutor = new RegExp(`\\s+(?:by|por)\\s+${autorLimpio.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi');
-    titulo = titulo.replace(regexByAutor, "").trim();
-  }
-
-  // Eliminar cualquier 'by ...' residual al final si fue cortado
-  titulo = titulo.replace(/\s+(?:by|por)\s+[\w\s\.\-]+$/i, "").trim();
-
-  // 4. Eliminar delimitadores de tags antiguos que pudieran estar en el título
-  titulo = titulo.split("┃")[0].trim();
-  titulo = titulo.replace(/\s*[⟨\[\(].*?[⟩\]\)]\s*$/g, "").trim();
-
-  return titulo.replace(/\s+/g, " ");
-}
-
-/**
  * Capitaliza cada palabra de una cadena de texto (Title Case).
  * Ejemplo: "gundam wing" -> "Gundam Wing"
  * @param {string} str - Nombre bruto de la serie.
@@ -86,60 +39,6 @@ export function capitalizarSerie(str = "") {
   return texto.replace(/\b[a-zA-ZáéíóúÁÉÍÓÚñÑ]+/g, word => {
     return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
   });
-}
-
-/**
- * Escanea el DOM de la página para extraer el nombre de la serie (si está presente).
- * @returns {string} Serie limpia y capitalizada.
- */
-export function extraerSeriePagina() {
-  try {
-    if (typeof document === "undefined") return "";
-    for (const selector of CONFIGURACION.selectoresSerie) {
-      const el = document.querySelector(selector);
-      if (el && el.textContent) {
-        const limpia = capitalizarSerie(el.textContent);
-        if (limpia) return limpia;
-      }
-    }
-  } catch (e) {
-    console.error("Error al extraer serie de la página:", e);
-  }
-  return "";
-}
-
-/**
- * Escanea el DOM de la página para extraer todas las etiquetas presentes en <ul id="tags">.
- * @returns {Array<{raw: string, clean: string}>} Lista de objetos de tags extraídos.
- */
-export function extraerTagsPagina() {
-  const listaTags = [];
-  const procesadosSet = new Set();
-
-  try {
-    for (const selector of CONFIGURACION.selectoresTags) {
-      const elementos = document.querySelectorAll(selector);
-      if (elementos && elementos.length > 0) {
-        elementos.forEach(el => {
-          const textoRaw = (el.textContent || "").trim();
-          const textoClean = limpiarNombreTag(textoRaw);
-
-          if (textoClean && !procesadosSet.has(textoClean)) {
-            procesadosSet.add(textoClean);
-            listaTags.push({
-              raw: textoRaw,
-              clean: textoClean
-            });
-          }
-        });
-        if (listaTags.length > 0) break;
-      }
-    }
-  } catch (e) {
-    console.error("Error al extraer tags de la página:", e);
-  }
-
-  return listaTags;
 }
 
 /**
@@ -177,7 +76,7 @@ export function formatearCadenaTags(tagsSeleccionados = [], estiloId = null) {
  *  - Con tags: 「Nodo」 Good Teachers 4 ┃ girls blonde schoolgirl
  *  - Con tags y serie: 「Nodo」 Good Teachers 4 ┃ girls blonde 【Gundam Wing】
  * @param {Object} opciones - Parámetros de formateo.
- * @param {string} opciones.tituloOriginal - Título original bruto.
+ * @param {string} opciones.tituloOriginal - Título de la estrategia o edición manual.
  * @param {string} opciones.autor - Nombre del autor.
  * @param {Array<string>} opciones.tagsSeleccionados - Lista de tags seleccionados.
  * @param {string} opciones.estiloSeparador - Estilo del separador ('pipe', 'angle', etc.).
@@ -192,18 +91,13 @@ export function obtenerNombreFinalCompleto(opciones = {}) {
     tagsSeleccionados = [],
     personajesSeleccionados = [],
     estiloSeparador = null,
-    serie = null,
+    serie = "",
     incluirSerie = null
   } = opciones;
 
   // Elemento 1 (Prefijo): Autor o Grupo formateado (ej. 「Nodo」, 「Kemusi」 o 「Unknown」 si es N/A)
-  const autorTarget = (autor !== null && autor !== undefined && String(autor).trim() !== "")
-    ? String(autor).trim()
-    : obtenerAutorOEstadoInicial();
-  const autorFormateado = formatearNombreAutor(autorTarget);
-
-  // Elemento 2 (Cuerpo Principal): Título base completamente limpio
-  const tituloLimpio = limpiarTituloBase(tituloOriginal, autorTarget);
+  const autorFormateado = formatearNombreAutor(autor);
+  const tituloLimpio = tituloOriginal.trim();
 
   // Elemento 3: Tags con su respectivo separador/envolvente (ej. ┃ tags / ⟨tags⟩)
   const seccionTags = formatearCadenaTags(tagsSeleccionados, estiloSeparador);
@@ -213,10 +107,7 @@ export function obtenerNombreFinalCompleto(opciones = {}) {
   let seccionSerie = "";
 
   if (debeIncluirSerie) {
-    const serieRaw = (serie !== null && serie !== undefined && String(serie).trim() !== "")
-      ? String(serie).trim()
-      : extraerSeriePagina();
-    const serieLimpia = capitalizarSerie(serieRaw);
+    const serieLimpia = capitalizarSerie(serie);
     if (serieLimpia) {
       seccionSerie = ` 【${serieLimpia}】`;
     }
@@ -259,35 +150,6 @@ export function capitalizarPersonaje(str = "") {
   return texto.replace(/\b[a-zA-ZáéíóúÁÉÍÓÚñÑ]+/g, word => {
     return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
   });
-}
-
-/**
- * Escanea el DOM de la página para extraer los personajes presentes en <ul id="characters">.
- * @returns {Array<string>} Lista de nombres de personajes limpios y capitalizados.
- */
-export function extraerPersonajesPagina() {
-  const listaPersonajes = [];
-  const procesadosSet = new Set();
-  try {
-    if (typeof document === "undefined") return [];
-    for (const selector of CONFIGURACION.selectoresPersonajes) {
-      const elementos = document.querySelectorAll(selector);
-      if (elementos && elementos.length > 0) {
-        elementos.forEach(el => {
-          const raw = (el.textContent || "").trim();
-          const clean = capitalizarPersonaje(raw);
-          if (clean && !procesadosSet.has(clean)) {
-            procesadosSet.add(clean);
-            listaPersonajes.push(clean);
-          }
-        });
-        if (listaPersonajes.length > 0) break;
-      }
-    }
-  } catch (e) {
-    console.error("Error al extraer personajes de la página:", e);
-  }
-  return listaPersonajes;
 }
 
 /**

@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         Hitomi Clicker
 // @namespace    https://github.com/Baalgarthem/
-// @version      2.12.1
-// @description  Recorre pestañas abiertas de Hitomi y ejecuta descargas automáticas organizando archivos en 3 componentes: 「Autor/Grupo」 Título ┃ tags. Incluye edición de autor y título por ítem, fallback automático a grupo o Unknown en N/A, selección de delimitadores, extensión .cbz, sufijo de serie 【Serie】 y personajes 【Personaje1 Personaje2】, y menú modal de confirmación con IPC.
+// @version      2.13.0
+// @description  Recorre pestañas abiertas de Hitomi y nhentai y ejecuta descargas automáticas organizando archivos en 3 componentes: 「Autor/Grupo」 Título ┃ tags. Incluye edición de autor y título por ítem, fallback automático a grupo o Unknown en N/A, selección de delimitadores, extensión .cbz, sufijo de serie 【Serie】 y personajes 【Personaje1 Personaje2】, y menú modal de confirmación con IPC.
 // @author       Baalgarthem
 // @icon         https://raw.githubusercontent.com/Baalgarthem/hitomi-download-clicker/principal/media/hitomi-logo.ico
 // @downloadURL  https://raw.githubusercontent.com/Baalgarthem/hitomi-download-clicker/principal/dist/hitomi-download-clicker.user.js
 // @updateURL    https://raw.githubusercontent.com/Baalgarthem/hitomi-download-clicker/principal/dist/hitomi-download-clicker.user.js
 // @match        https://hitomi.la/*
+// @match        https://nhentai.net/*
 // @grant        GM_addStyle
 // @grant        GM_setValue
 // @grant        GM_getValue
@@ -44,10 +45,360 @@
   };
 
 /* ════════════════════════════════════════════════════════════ */
+/*             MÓDULO: src/sites/site-strategy.js             */
+/* ════════════════════════════════════════════════════════════ */
+  var SiteStrategy;
+  var init_site_strategy = __esm({
+    "src/sites/site-strategy.js"() {
+      SiteStrategy = class {
+        /** @param {string} id @param {string} host @param {SiteMenu} menu */
+        constructor(id, host, menu) {
+          this.id = id;
+          this.host = host;
+          this.menu = menu;
+        }
+        matches(url) {
+          return url.protocol === "https:" && url.hostname === this.host;
+        }
+        /** @returns {GalleryMetadata} */
+        readMetadata(doc) {
+          throw new Error("Implement readMetadata");
+        }
+        readTitle(doc, author) {
+          throw new Error("Implement readTitle");
+        }
+        findDownloadButton(doc, isVisible) {
+          throw new Error("Implement findDownloadButton");
+        }
+        /** Return the actual action, which may appear asynchronously in a native menu. */
+        async resolveAction(trigger, format, isVisible) {
+          return trigger;
+        }
+        /** A direct download is also its own trigger. Menus only commit a format item. */
+        getManualAction(element) {
+          const trigger = element.closest("[data-hitomi-trigger]");
+          return trigger ? { trigger, format: null } : null;
+        }
+        isDownload(element, isProgrammatic, reference) {
+          throw new Error("Implement isDownload");
+        }
+        // Most sites need no repairs to native links.
+        prepareLinks(doc) {
+        }
+      };
+    }
+  });
+
+/* ════════════════════════════════════════════════════════════ */
+/*                MÓDULO: src/sites/hitomi.js                 */
+/* ════════════════════════════════════════════════════════════ */
+  function readList(doc, candidates) {
+    for (const selector of candidates) {
+      const names = Array.from(doc.querySelectorAll(selector), (el) => el.textContent.trim()).filter(Boolean);
+      if (names.length) return [...new Set(names)];
+    }
+    return [];
+  }
+  function readCredits(doc, candidates, label) {
+    const names = readList(doc, candidates);
+    if (names.length) return names;
+    for (const cell of doc.querySelectorAll("td, th, .gallery-info tr")) {
+      if (!label.test(cell.textContent)) continue;
+      const name = cell.parentElement?.querySelector("a")?.textContent.trim();
+      if (name) return [name];
+    }
+    return [];
+  }
+  var selectors, navigation, HitomiStrategy;
+  var init_hitomi = __esm({
+    "src/sites/hitomi.js"() {
+      init_site_strategy();
+      selectors = {
+        download: [
+          "#dl-button",
+          "a#dl-button",
+          "button#dl-button",
+          "a[href*='download']",
+          "button[onclick*='download']",
+          ".download-button",
+          ".dl-button",
+          "[data-action='download']",
+          "a.btn-download",
+          "button.btn-download"
+        ],
+        artists: [
+          "#artists ul.comma-list li a",
+          "#artists a",
+          "#artists li",
+          "#artists",
+          ".gallery-info td a[href*='/artist/']",
+          "#artist-list a",
+          ".artist-list a"
+        ],
+        groups: [
+          "#groups ul.comma-list li a",
+          "#groups a",
+          "#groups li",
+          "#groups",
+          "td#groups a[href*='/group/']",
+          ".gallery-info td#groups a",
+          "#group-list a",
+          ".group-list a"
+        ],
+        tags: [
+          "#tags ul.tags li a",
+          "#tags li a",
+          "#tags a",
+          ".tags li a",
+          ".tags a",
+          "a[href*='/tag/']"
+        ],
+        series: [
+          "#series ul.comma-list li a",
+          "#series a",
+          "#series li",
+          "#series",
+          "td#series a[href*='/series/']",
+          ".gallery-info td#series a",
+          "a[href*='/series/']",
+          ".series-list a"
+        ],
+        characters: [
+          "#characters ul.tags li a",
+          "#characters li a",
+          "#characters a",
+          ".tags li a[href*='/character/']",
+          "a[href*='/character/']"
+        ]
+      };
+      navigation = [
+        "a[href*='/reader/']",
+        "a[href*='/galleries/']",
+        "a[href*='/artist/']",
+        "a[href*='/group/']",
+        "a[href*='/tag/']",
+        "a[href*='/series/']",
+        "a[href*='/character/']",
+        "a[href*='/language/']",
+        ".thumbnail-container",
+        ".thumbnail-list",
+        "#gallery-images",
+        ".gallery-preview",
+        "[class*='thumbnail']"
+      ].join(", ");
+      HitomiStrategy = class extends SiteStrategy {
+        constructor() {
+          super("hitomi", "hitomi.la", {
+            name: "Hitomi",
+            icon: "https://raw.githubusercontent.com/Baalgarthem/hitomi-download-clicker/principal/media/hitomi-logo.png",
+            seriesLabel: "Serie",
+            tagGroups: [{ key: "tags", label: "Tags" }]
+          });
+        }
+        readMetadata(doc) {
+          return {
+            artists: readCredits(doc, selectors.artists, /artist/i),
+            groups: readCredits(doc, selectors.groups, /group|grupo/i),
+            series: readList(doc, selectors.series).slice(0, 1),
+            characters: readList(doc, selectors.characters),
+            tags: readList(doc, selectors.tags)
+          };
+        }
+        readTitle(doc, author) {
+          let titulo = (doc.title || "").trim();
+          if (!titulo || /^(?:hitomi(?:\.la)?|read online at hitomi(?:\.la)?)$/i.test(titulo) || titulo.startsWith("http")) {
+            const elH1 = doc.querySelector("h1 a, #gallery-brand a, .gallery-info h1, h1");
+            if (elH1 && elH1.textContent) {
+              titulo = elH1.textContent.trim();
+            }
+          }
+          if (!titulo) {
+            titulo = doc.title || doc.URL || "";
+          }
+          titulo = titulo.replace(/\s*[\|║\-\/┃]\s*Hitomi(?:\.la)?.*$/i, "").trim();
+          titulo = titulo.replace(/^Read online at Hitomi(?:\.la)?\s*[\|║\-\/┃]\s*/i, "").trim();
+          titulo = titulo.replace(/「[^」]+」/g, "").replace(/【[^】]+】/g, "").trim();
+          const autorLimpio = (author || "").trim();
+          if (autorLimpio) {
+            const regexByAutor = new RegExp(`\\s+(?:by|por)\\s+${autorLimpio.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi");
+            titulo = titulo.replace(regexByAutor, "").trim();
+          }
+          titulo = titulo.replace(/\s+(?:by|por)\s+[\w\s\.\-]+$/i, "").trim();
+          titulo = titulo.split("\u2503")[0].trim();
+          titulo = titulo.replace(/\s*[⟨\[\(].*?[⟩\]\)]\s*$/g, "").trim();
+          return titulo.replace(/\s+/g, " ");
+        }
+        findDownloadButton(doc, isVisible) {
+          const available = (el) => !el.closest(navigation) && isVisible(el);
+          for (const selector of selectors.download) {
+            const button = Array.from(doc.querySelectorAll(selector)).find(available);
+            if (button) return button;
+          }
+          for (const el of doc.querySelectorAll("button, a, div[role='button'], span[role='button']")) {
+            const label = [el.id, el.className, el.textContent, el.title, el.getAttribute("aria-label")].join(" ");
+            if (/dl-button|download|descargar/i.test(label) && available(el)) return el;
+          }
+          return null;
+        }
+        isDownload(element, isProgrammatic) {
+          if (element.closest(navigation)) {
+            element.removeAttribute("download");
+            return false;
+          }
+          const href = element.getAttribute("href") || "";
+          const filename = element.getAttribute("download") || "";
+          return isProgrammatic || element.hasAttribute("data-hitomi-nombre-final") || /dl-button|download/i.test(`${element.id} ${element.className}`) || /\/download\/|\.(zip|cbz)(?:[?#]|$)|^blob:/i.test(href) || filename.includes(".");
+        }
+        prepareLinks(doc) {
+          for (const link of doc.querySelectorAll("a[href*='/reader/'][download], .thumbnail-container a[download], .thumbnail-list a[download]")) {
+            link.removeAttribute("download");
+          }
+        }
+      };
+    }
+  });
+
+/* ════════════════════════════════════════════════════════════ */
+/*                MÓDULO: src/sites/nhentai.js                */
+/* ════════════════════════════════════════════════════════════ */
+  function isGallery(doc) {
+    return /^\/g\/\d+\/?$/.test(doc.location.pathname);
+  }
+  function enabled(element) {
+    return element && !element.matches(":disabled, [aria-disabled='true'], .disabled");
+  }
+  function getMenu(trigger) {
+    const wrapper = trigger.closest("#download-wrapper");
+    if (wrapper) return wrapper.querySelector('.download-menu[role="menu"]');
+    const sibling = trigger.nextElementSibling;
+    return sibling?.matches('.download-menu[role="menu"]') ? sibling : null;
+  }
+  function getFormat(item) {
+    const format = item.textContent.trim().toLowerCase();
+    return formats.includes(format) ? format : null;
+  }
+  function readTag(link) {
+    const name = link.querySelector(".name");
+    if (name) return name.textContent.trim();
+    const copy = link.cloneNode(true);
+    copy.querySelectorAll(".count").forEach((node) => node.remove());
+    return copy.textContent.trim().replace(/\s+/g, " ");
+  }
+  var fields, triggerSelector, itemSelector, formats, NHentaiStrategy;
+  var init_nhentai = __esm({
+    "src/sites/nhentai.js"() {
+      init_site_strategy();
+      fields = /* @__PURE__ */ new Map([
+        ["artist", "artists"],
+        ["group", "groups"],
+        ["parody", "series"],
+        ["character", "characters"],
+        ["tag", "tags"],
+        ["category", "categories"],
+        ["language", "languages"]
+      ]);
+      triggerSelector = 'button#download[aria-haspopup="menu"]';
+      itemSelector = 'button.download-menu-item[role="menuitem"]';
+      formats = ["zip", "cbz"];
+      NHentaiStrategy = class extends SiteStrategy {
+        constructor() {
+          super("nhentai", "nhentai.net", {
+            name: "nhentai",
+            seriesLabel: "Parodias",
+            formats,
+            tagGroups: [
+              { key: "tags", label: "Etiquetas" },
+              { key: "categories", label: "Categor\xEDas" },
+              { key: "languages", label: "Idiomas" },
+              { key: "artists", label: "Artistas" },
+              { key: "groups", label: "Grupos" }
+            ]
+          });
+        }
+        readMetadata(doc) {
+          const values = Object.fromEntries(Array.from(fields.values(), (key) => [key, /* @__PURE__ */ new Set()]));
+          const root = doc.querySelector("#tags") ?? doc;
+          for (const link of root.querySelectorAll(".tag-container .tags a[href]")) {
+            const field = fields.get(link.pathname.split("/")[1]);
+            if (!field || link.origin !== doc.location.origin) continue;
+            const name = readTag(link);
+            if (name) values[field].add(name);
+          }
+          return Object.fromEntries(Object.entries(values).map(([key, names]) => [key, [...names]]));
+        }
+        readTitle(doc) {
+          const heading = doc.querySelector("#info h1.title, #info h1, #info-block h1, h1.title");
+          const title = heading?.querySelector(".pretty")?.textContent.trim() || heading?.textContent.trim() || doc.title;
+          return title.replace(/\s*[\-|–—┃]\s*nhentai(?:\.net)?\b.*$/i, "").replace(/\s+/g, " ").trim();
+        }
+        findDownloadButton(doc, isVisible) {
+          if (!isGallery(doc)) return null;
+          const trigger = doc.querySelector(triggerSelector);
+          return enabled(trigger) && isVisible(trigger) ? trigger : null;
+        }
+        async resolveAction(trigger, format, isVisible) {
+          if (!formats.includes(format) || !enabled(trigger)) return null;
+          const findItem = () => {
+            const items = getMenu(trigger)?.querySelectorAll(itemSelector) ?? [];
+            return Array.from(items).find((item2) => getFormat(item2) === format && enabled(item2) && isVisible(item2));
+          };
+          if (trigger.getAttribute("aria-expanded") !== "true" && !findItem()) trigger.click();
+          const item = findItem();
+          if (item) return item;
+          return new Promise((resolve) => {
+            const finish = (result) => {
+              clearTimeout(timer);
+              observer.disconnect();
+              resolve(result);
+            };
+            const observer = new MutationObserver(() => {
+              const action = findItem();
+              if (action) finish(action);
+            });
+            const timer = setTimeout(() => finish(findItem() ?? null), 1500);
+            observer.observe(trigger.parentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+          });
+        }
+        getManualAction(element) {
+          const item = element.closest(itemSelector);
+          if (!enabled(item) || !isGallery(item.ownerDocument)) return null;
+          const trigger = item.ownerDocument.querySelector(triggerSelector);
+          const format = getFormat(item);
+          if (!trigger || !format || !getMenu(trigger)?.contains(item)) return null;
+          return { trigger, format };
+        }
+        isDownload(element, isProgrammatic, reference) {
+          if (!isGallery(element.ownerDocument) || element.tagName !== "A") return false;
+          const href = element.getAttribute("href") || "";
+          const name = reference || element.getAttribute("download") || "";
+          if (/\.torrent\b|\/torrent\/|^magnet:/i.test(href + " " + name)) return false;
+          return /\.(zip|cbz)(?:[?#]|$)/i.test(name) || /\.(zip|cbz)(?:[?#]|$)/i.test(href) || isProgrammatic && href.startsWith("blob:");
+        }
+      };
+    }
+  });
+
+/* ════════════════════════════════════════════════════════════ */
+/*               MÓDULO: src/sites/registry.js                */
+/* ════════════════════════════════════════════════════════════ */
+  function resolveSite(url, strategies = sites) {
+    return strategies.find((site) => site.matches(url)) ?? null;
+  }
+  var sites, activeSite;
+  var init_registry = __esm({
+    "src/sites/registry.js"() {
+      init_hitomi();
+      init_nhentai();
+      sites = [new HitomiStrategy(), new NHentaiStrategy()];
+      activeSite = resolveSite(window.location);
+    }
+  });
+
+/* ════════════════════════════════════════════════════════════ */
 /*              MÓDULO: src/config/constants.js               */
 /* ════════════════════════════════════════════════════════════ */
   function generarIdPestana() {
-    const CLAVE = "hitomi_clicker_identidad_pestana";
+    const CLAVE = `${prefix}_clicker_identidad_pestana`;
     try {
       let id = sessionStorage.getItem(CLAVE);
       if (!id) {
@@ -59,68 +410,11 @@
       return `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     }
   }
-  var CONFIGURACION, ESTILOS_SEPARADOR, ID_PESTANA, CLAVES, ESTADO;
+  var CONFIGURACION, ESTILOS_SEPARADOR, prefix, ID_PESTANA, CLAVES, ESTADO;
   var init_constants = __esm({
     "src/config/constants.js"() {
+      init_registry();
       CONFIGURACION = {
-        dominio: "hitomi.la",
-        urlIcono: "https://raw.githubusercontent.com/Baalgarthem/hitomi-download-clicker/principal/media/hitomi-logo.png",
-        selectorBotonDescarga: "#dl-button",
-        selectoresAlternativosBoton: [
-          "a#dl-button",
-          "button#dl-button",
-          "a[href*='download']",
-          "button[onclick*='download']",
-          ".download-button",
-          ".dl-button",
-          "[data-action='download']",
-          "a.btn-download",
-          "button.btn-download"
-        ],
-        selectoresArtista: [
-          "#artists ul.comma-list li a",
-          "#artists a",
-          "#artists li",
-          "#artists",
-          ".gallery-info td a[href*='/artist/']",
-          "#artist-list a",
-          ".artist-list a"
-        ],
-        selectoresGrupo: [
-          "#groups ul.comma-list li a",
-          "#groups a",
-          "#groups li",
-          "#groups",
-          "td#groups a[href*='/group/']",
-          ".gallery-info td#groups a",
-          "#group-list a",
-          ".group-list a"
-        ],
-        selectoresTags: [
-          "#tags ul.tags li a",
-          "#tags li a",
-          "#tags a",
-          ".tags li a",
-          ".tags a",
-          "a[href*='/tag/']"
-        ],
-        selectoresSerie: [
-          "#series ul.comma-list li a",
-          "#series a",
-          "#series li",
-          "#series",
-          "td#series a[href*='/series/']",
-          ".gallery-info td#series a",
-          "a[href*='/series/']",
-          ".series-list a"
-        ],
-        selectoresPersonajes: [
-          "#characters ul.tags li a",
-          "#characters li a",
-          "#characters a",
-          ".tags li a[href*='/character/']",
-          "a[href*='/character/']"
-        ],
         intervaloBusquedaBoton: 150,
         intentosBusquedaBoton: 40,
         tiempoEntreOrdenes: 120,
@@ -137,34 +431,35 @@
         square: { id: "square", label: "[] Corchete", prefijo: " [", sufijo: "]" },
         paren: { id: "paren", label: "() Par\xE9ntesis", prefijo: " (", sufijo: ")" }
       };
-      ID_PESTANA = generarIdPestana();
+      prefix = activeSite?.id;
+      ID_PESTANA = activeSite ? generarIdPestana() : null;
       CLAVES = {
-        presencia: (id) => `hitomi_presencia_${id}`,
-        orden: "hitomi_orden_global",
-        respuesta: (nonce, id) => `hitomi_respuesta_${nonce}_${id}`,
-        memoriaPaginas: "hitomi_paginas_procesadas",
-        urlPestana: (id) => `hitomi_url_${id}`,
-        tituloPestana: (id) => `hitomi_titulo_${id}`,
-        autorPestana: (id) => `hitomi_autor_${id}`,
-        tagsPestana: (id) => `hitomi_tags_${id}`,
-        seriePestana: (id) => `hitomi_serie_${id}`,
-        personajesPestana: (id) => `hitomi_personajes_${id}`,
-        timestampPestana: (id) => `hitomi_timestamp_${id}`,
-        pingPresencia: "hitomi_ping_presencia_global",
-        estiloSeparador: "hitomi_estilo_separador_tags",
-        usarCbz: "hitomi_usar_extension_cbz",
-        cerrarPestana: "hitomi_cerrar_pestana_al_descargar",
-        modoForzado: "hitomi_modo_forzado",
-        bloquearBotonNativo: "hitomi_bloquear_boton_nativo",
-        incluirSerie: "hitomi_incluir_serie_sufijo",
-        ordenCerrarPestanas: "hitomi_orden_cerrar_pestanas"
+        presencia: (id) => `${prefix}_presencia_${id}`,
+        orden: `${prefix}_orden_global`,
+        respuesta: (nonce, id) => `${prefix}_respuesta_${nonce}_${id}`,
+        memoriaPaginas: `${prefix}_paginas_procesadas`,
+        urlPestana: (id) => `${prefix}_url_${id}`,
+        tituloPestana: (id) => `${prefix}_titulo_${id}`,
+        autorPestana: (id) => `${prefix}_autor_${id}`,
+        tagsPestana: (id) => `${prefix}_tags_${id}`,
+        seriePestana: (id) => `${prefix}_serie_${id}`,
+        personajesPestana: (id) => `${prefix}_personajes_${id}`,
+        timestampPestana: (id) => `${prefix}_timestamp_${id}`,
+        pingPresencia: `${prefix}_ping_presencia_global`,
+        estiloSeparador: `${prefix}_estilo_separador_tags`,
+        usarCbz: `${prefix}_usar_extension_cbz`,
+        cerrarPestana: `${prefix}_cerrar_pestana_al_descargar`,
+        modoForzado: `${prefix}_modo_forzado`,
+        bloquearBotonNativo: `${prefix}_bloquear_boton_nativo`,
+        incluirSerie: `${prefix}_incluir_serie_sufijo`,
+        ordenCerrarPestanas: `${prefix}_orden_cerrar_pestanas`
       };
       ESTADO = {
         bloqueado: false,
         permitirClicForzado: false,
         ordenesEjecutadas: /* @__PURE__ */ new Set(),
         botonPastilla: null,
-        ultimoEstadoPublicado: null,
+        archiveFormat: null,
         tagsSeleccionadosPorPestana: /* @__PURE__ */ new Map(),
         personajesSeleccionadosPorPestana: /* @__PURE__ */ new Map(),
         titulosEditadosPorPestana: /* @__PURE__ */ new Map(),
@@ -362,13 +657,16 @@
   function eliminarValorGM(clave) {
     defaultStorage.delete(clave);
   }
-  var esperar, obtenerHora, esPaginaHitomi;
+  function renderSiteIcon({ icon, name }) {
+    if (icon) return `<img src="${escapeHtml(icon)}" class="hitomi-logo-img" alt="${escapeHtml(name)}" />`;
+    return `<span class="hitomi-logo-img hitomi-logo-letter" aria-hidden="true">${escapeHtml(name[0])}</span>`;
+  }
+  var esperar, obtenerHora;
   var init_dom = __esm({
     "src/utils/dom.js"() {
       init_storage();
       esperar = (milisegundos) => new Promise((resolver) => setTimeout(resolver, milisegundos));
       obtenerHora = () => `[${(/* @__PURE__ */ new Date()).toTimeString().slice(0, 8)}]`;
-      esPaginaHitomi = () => /^https?:\/\/(?:www\.)?hitomi\.la\//i.test(location.href);
     }
   });
 
@@ -474,13 +772,9 @@
         badge.style.cssText = "font-weight: bold; margin-left: 6px; font-size: 0.88em;";
         boton.appendChild(badge);
       }
-      if (debeSerForzado) {
-        badge.textContent = " \u2713 Re-descargado";
-        badge.style.color = "#f59e0b";
-      } else {
-        badge.textContent = " \u2713 Descargado";
-        badge.style.color = "#12b886";
-      }
+      const text = debeSerForzado ? " \u2713 Re-descargado" : " \u2713 Descargado";
+      if (badge.textContent !== text) badge.textContent = text;
+      badge.style.color = debeSerForzado ? "#f59e0b" : "#12b886";
     } catch (e) {
       console.error("Error al aplicar estado procesado al bot\xF3n:", e);
     }
@@ -508,7 +802,7 @@
       const estaProcesado = target.getAttribute("data-hitomi-procesado") === "true";
       let badgeBloqueado = target.querySelector(".hitomi-badge-bloqueado");
       if (estaBloqueadoNativo && !estaProcesado) {
-        target.setAttribute("title", "\u{1F512} Bot\xF3n nativo bloqueado por Hitomi Clicker (descargas gestionadas desde el panel)");
+        target.setAttribute("title", `\u{1F512} Descargas de ${activeSite.menu.name} gestionadas desde el panel`);
         if (!badgeBloqueado) {
           badgeBloqueado = document.createElement("span");
           badgeBloqueado.className = "hitomi-badge-bloqueado";
@@ -526,42 +820,35 @@
       console.error("Error al actualizar estado visual del bot\xF3n nativo:", e);
     }
   }
-  function vincularEventosBotonDescarga(boton) {
-    if (!boton) return;
-    actualizarEstadoVisualBotonNativo(boton);
-    if (boton.dataset.hitomiListenerAttached) return;
-    boton.dataset.hitomiListenerAttached = "true";
-    boton.addEventListener("click", (evento) => {
-      if (ESTADO.permitirClicForzado) {
-        return;
-      }
-      const estaBloqueadoNativo = leerValorGM(CLAVES.bloquearBotonNativo, false);
-      if (estaBloqueadoNativo) {
-        console.warn(obtenerHora(), "Clic en bot\xF3n nativo evitado: El bot\xF3n de descarga nativo est\xE1 bloqueado por configuraci\xF3n.");
-        evento.preventDefault();
-        evento.stopImmediatePropagation();
-        actualizarEstadoVisualBotonNativo(boton);
-        return false;
-      }
-      if (paginaYaProcesada(location.href) || boton.getAttribute("data-hitomi-procesado") === "true") {
-        console.warn(obtenerHora(), "Clic evitado: La p\xE1gina ya ha sido descargada previamente.");
-        evento.preventDefault();
-        evento.stopImmediatePropagation();
-        const estadoLocal = obtenerEstadoPaginaProcesada(location.href);
-        marcarBotonComoProcesado(boton, estadoLocal.esForzada);
-        return false;
-      }
-      try {
-        guardarPaginaProcesada(location.href, false);
-        marcarBotonComoProcesado(boton, false);
-        publicarEstadoPestana();
-      } catch (e) {
-        console.error("Error al registrar clic en bot\xF3n:", e);
-      }
-    }, true);
+  function handleManualDownload(evento, boton) {
+    const estaBloqueadoNativo = leerValorGM(CLAVES.bloquearBotonNativo, false);
+    if (estaBloqueadoNativo) {
+      console.warn(obtenerHora(), "Clic en bot\xF3n nativo evitado: El bot\xF3n de descarga nativo est\xE1 bloqueado por configuraci\xF3n.");
+      evento.preventDefault();
+      evento.stopImmediatePropagation();
+      actualizarEstadoVisualBotonNativo(boton);
+      return false;
+    }
+    if (paginaYaProcesada(location.href) || boton.getAttribute("data-hitomi-procesado") === "true") {
+      console.warn(obtenerHora(), "Clic evitado: La p\xE1gina ya ha sido descargada previamente.");
+      evento.preventDefault();
+      evento.stopImmediatePropagation();
+      const estadoLocal = obtenerEstadoPaginaProcesada(location.href);
+      marcarBotonComoProcesado(boton, estadoLocal.esForzada);
+      return false;
+    }
+    try {
+      guardarPaginaProcesada(location.href, false);
+      marcarBotonComoProcesado(boton, false);
+      publicarEstadoPestana();
+    } catch (e) {
+      console.error("Error al registrar clic en bot\xF3n:", e);
+    }
+    return true;
   }
   var init_badge = __esm({
     "src/ui/badge.js"() {
+      init_registry();
       init_constants();
       init_memory();
       init_download();
@@ -577,80 +864,10 @@
     if (!texto || typeof texto !== "string") return "";
     return texto.trim().split(/\s+/).map((palabra) => palabra.charAt(0).toUpperCase() + palabra.slice(1).toLowerCase()).join(" ");
   }
-  function extraerNombreAutor() {
-    try {
-      for (const selector of CONFIGURACION.selectoresArtista) {
-        const elementos = document.querySelectorAll(selector);
-        if (elementos && elementos.length > 0) {
-          const nombres = [];
-          elementos.forEach((el) => {
-            const texto = (el.textContent || "").trim();
-            if (texto && !nombres.includes(texto)) {
-              nombres.push(texto);
-            }
-          });
-          if (nombres.length > 0) {
-            return nombres.join(", ");
-          }
-        }
-      }
-      const celdas = document.querySelectorAll("td, th, .gallery-info tr");
-      for (let i = 0; i < celdas.length; i++) {
-        const contenido = (celdas[i].textContent || "").toLowerCase();
-        if (contenido.includes("artist") || contenido.includes("artista")) {
-          const enlace = celdas[i].parentElement ? celdas[i].parentElement.querySelector("a") : null;
-          if (enlace && enlace.textContent.trim()) {
-            return enlace.textContent.trim();
-          }
-        }
-      }
-    } catch (e) {
-      console.error("Error al extraer nombre del autor:", e);
-    }
-    return "";
-  }
-  function extraerNombreGrupo() {
-    try {
-      for (const selector of CONFIGURACION.selectoresGrupo) {
-        const elementos = document.querySelectorAll(selector);
-        if (elementos && elementos.length > 0) {
-          const nombres = [];
-          elementos.forEach((el) => {
-            const texto = (el.textContent || "").trim();
-            if (texto && !nombres.includes(texto)) {
-              nombres.push(texto);
-            }
-          });
-          if (nombres.length > 0) {
-            return nombres.join(", ");
-          }
-        }
-      }
-      const celdas = document.querySelectorAll("td, th, .gallery-info tr");
-      for (let i = 0; i < celdas.length; i++) {
-        const contenido = (celdas[i].textContent || "").toLowerCase();
-        if (contenido.includes("group") || contenido.includes("grupo")) {
-          const enlace = celdas[i].parentElement ? celdas[i].parentElement.querySelector("a") : null;
-          if (enlace && enlace.textContent.trim()) {
-            return enlace.textContent.trim();
-          }
-        }
-      }
-    } catch (e) {
-      console.error("Error al extraer nombre del grupo:", e);
-    }
-    return "";
-  }
-  function obtenerAutorOEstadoInicial() {
-    const autor = extraerNombreAutor();
-    const esAutorInvalido = !autor || /^n\/?a$/i.test(autor.trim()) || /^none$/i.test(autor.trim()) || /^unknown$/i.test(autor.trim());
-    if (!esAutorInvalido) {
-      return capitalizarNombre(autor);
-    }
-    const grupo = extraerNombreGrupo();
-    const esGrupoInvalido = !grupo || /^n\/?a$/i.test(grupo.trim()) || /^none$/i.test(grupo.trim()) || /^unknown$/i.test(grupo.trim());
-    if (!esGrupoInvalido) {
-      return capitalizarNombre(grupo);
+  function obtenerAutorOEstadoInicial(artists = [], groups = []) {
+    for (const credits of [artists, groups]) {
+      const names = credits.filter((name) => name && !/^(n\/?a|none|unknown)$/i.test(name.trim()));
+      if (names.length) return capitalizarNombre(names.join(", "));
     }
     return "Unknown";
   }
@@ -666,7 +883,6 @@
   }
   var init_author = __esm({
     "src/core/author.js"() {
-      init_constants();
     }
   });
 
@@ -680,30 +896,6 @@
     tag = tag.replace(/^(?:female|male|group|parody|character|language):/i, "").trim();
     return tag.replace(/\s+/g, " ");
   }
-  function limpiarTituloBase(rawTitle = "", autorNombre = "") {
-    let titulo = (rawTitle || "").trim();
-    if (!titulo || /^(?:hitomi(?:\.la)?|read online at hitomi(?:\.la)?)$/i.test(titulo) || titulo.startsWith("http")) {
-      const elH1 = typeof document !== "undefined" ? document.querySelector("h1 a, #gallery-brand a, .gallery-info h1, h1") : null;
-      if (elH1 && elH1.textContent) {
-        titulo = elH1.textContent.trim();
-      }
-    }
-    if (!titulo && typeof document !== "undefined") {
-      titulo = document.title || location.href || "";
-    }
-    titulo = titulo.replace(/\s*[\|║\-\/┃]\s*Hitomi(?:\.la)?.*$/i, "").trim();
-    titulo = titulo.replace(/^Read online at Hitomi(?:\.la)?\s*[\|║\-\/┃]\s*/i, "").trim();
-    titulo = titulo.replace(/「[^」]+」/g, "").replace(/【[^】]+】/g, "").trim();
-    const autorLimpio = (autorNombre || "").trim();
-    if (autorLimpio) {
-      const regexByAutor = new RegExp(`\\s+(?:by|por)\\s+${autorLimpio.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi");
-      titulo = titulo.replace(regexByAutor, "").trim();
-    }
-    titulo = titulo.replace(/\s+(?:by|por)\s+[\w\s\.\-]+$/i, "").trim();
-    titulo = titulo.split("\u2503")[0].trim();
-    titulo = titulo.replace(/\s*[⟨\[\(].*?[⟩\]\)]\s*$/g, "").trim();
-    return titulo.replace(/\s+/g, " ");
-  }
   function capitalizarSerie(str = "") {
     if (!str || typeof str !== "string") return "";
     let texto = str.trim();
@@ -712,47 +904,6 @@
     return texto.replace(/\b[a-zA-ZáéíóúÁÉÍÓÚñÑ]+/g, (word) => {
       return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
     });
-  }
-  function extraerSeriePagina() {
-    try {
-      if (typeof document === "undefined") return "";
-      for (const selector of CONFIGURACION.selectoresSerie) {
-        const el = document.querySelector(selector);
-        if (el && el.textContent) {
-          const limpia = capitalizarSerie(el.textContent);
-          if (limpia) return limpia;
-        }
-      }
-    } catch (e) {
-      console.error("Error al extraer serie de la p\xE1gina:", e);
-    }
-    return "";
-  }
-  function extraerTagsPagina() {
-    const listaTags = [];
-    const procesadosSet = /* @__PURE__ */ new Set();
-    try {
-      for (const selector of CONFIGURACION.selectoresTags) {
-        const elementos = document.querySelectorAll(selector);
-        if (elementos && elementos.length > 0) {
-          elementos.forEach((el) => {
-            const textoRaw = (el.textContent || "").trim();
-            const textoClean = limpiarNombreTag(textoRaw);
-            if (textoClean && !procesadosSet.has(textoClean)) {
-              procesadosSet.add(textoClean);
-              listaTags.push({
-                raw: textoRaw,
-                clean: textoClean
-              });
-            }
-          });
-          if (listaTags.length > 0) break;
-        }
-      }
-    } catch (e) {
-      console.error("Error al extraer tags de la p\xE1gina:", e);
-    }
-    return listaTags;
   }
   function formatearCadenaTags(tagsSeleccionados = [], estiloId = null) {
     if (!Array.isArray(tagsSeleccionados) || tagsSeleccionados.length === 0) {
@@ -771,18 +922,16 @@
       tagsSeleccionados = [],
       personajesSeleccionados = [],
       estiloSeparador = null,
-      serie = null,
+      serie = "",
       incluirSerie = null
     } = opciones;
-    const autorTarget = autor !== null && autor !== void 0 && String(autor).trim() !== "" ? String(autor).trim() : obtenerAutorOEstadoInicial();
-    const autorFormateado = formatearNombreAutor(autorTarget);
-    const tituloLimpio = limpiarTituloBase(tituloOriginal, autorTarget);
+    const autorFormateado = formatearNombreAutor(autor);
+    const tituloLimpio = tituloOriginal.trim();
     const seccionTags = formatearCadenaTags(tagsSeleccionados, estiloSeparador);
     const debeIncluirSerie = incluirSerie !== null ? incluirSerie : leerValorGM(CLAVES.incluirSerie, false);
     let seccionSerie = "";
     if (debeIncluirSerie) {
-      const serieRaw = serie !== null && serie !== void 0 && String(serie).trim() !== "" ? String(serie).trim() : extraerSeriePagina();
-      const serieLimpia = capitalizarSerie(serieRaw);
+      const serieLimpia = capitalizarSerie(serie);
       if (serieLimpia) {
         seccionSerie = ` \u3010${serieLimpia}\u3011`;
       }
@@ -811,30 +960,6 @@
       return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
     });
   }
-  function extraerPersonajesPagina() {
-    const listaPersonajes = [];
-    const procesadosSet = /* @__PURE__ */ new Set();
-    try {
-      if (typeof document === "undefined") return [];
-      for (const selector of CONFIGURACION.selectoresPersonajes) {
-        const elementos = document.querySelectorAll(selector);
-        if (elementos && elementos.length > 0) {
-          elementos.forEach((el) => {
-            const raw = (el.textContent || "").trim();
-            const clean = capitalizarPersonaje(raw);
-            if (clean && !procesadosSet.has(clean)) {
-              procesadosSet.add(clean);
-              listaPersonajes.push(clean);
-            }
-          });
-          if (listaPersonajes.length > 0) break;
-        }
-      }
-    } catch (e) {
-      console.error("Error al extraer personajes de la p\xE1gina:", e);
-    }
-    return listaPersonajes;
-  }
   function formatearCadenaPersonajes(personajesSeleccionados = []) {
     if (!Array.isArray(personajesSeleccionados) || personajesSeleccionados.length === 0) {
       return "";
@@ -852,37 +977,38 @@
   });
 
 /* ════════════════════════════════════════════════════════════ */
+/*                MÓDULO: src/core/gallery.js                 */
+/* ════════════════════════════════════════════════════════════ */
+  function readGallery(site, doc) {
+    const metadata = site.readMetadata(doc);
+    const autor = obtenerAutorOEstadoInicial(metadata.artists, metadata.groups);
+    const titulo = site.readTitle(doc, autor);
+    const serie = metadata.series.map(capitalizarSerie).filter(Boolean).join(", ");
+    const personajesDisponibles = [...new Set(metadata.characters.map(capitalizarPersonaje).filter(Boolean))];
+    const tagsDisponibles = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const { key } of site.menu.tagGroups) {
+      for (const raw of metadata[key] ?? []) {
+        const clean = limpiarNombreTag(raw);
+        if (!clean || seen.has(clean)) continue;
+        seen.add(clean);
+        tagsDisponibles.push({ raw, clean, group: key });
+      }
+    }
+    return { autor, titulo, serie, personajesDisponibles, tagsDisponibles };
+  }
+  var init_gallery = __esm({
+    "src/core/gallery.js"() {
+      init_author();
+      init_tags();
+    }
+  });
+
+/* ════════════════════════════════════════════════════════════ */
 /*                MÓDULO: src/core/download.js                */
 /* ════════════════════════════════════════════════════════════ */
   function obtenerElementoBotonDescarga() {
-    try {
-      const botonPrincipal = document.querySelector(CONFIGURACION.selectorBotonDescarga);
-      if (botonPrincipal && elementoVisible(botonPrincipal)) {
-        return botonPrincipal;
-      }
-      for (const selector of CONFIGURACION.selectoresAlternativosBoton) {
-        const candidato = document.querySelector(selector);
-        if (candidato && elementoVisible(candidato)) {
-          return candidato;
-        }
-      }
-      const elementosInteractivos = document.querySelectorAll("button, a, div[role='button'], span[role='button']");
-      for (let i = 0; i < elementosInteractivos.length; i++) {
-        const el = elementosInteractivos[i];
-        if (!elementoVisible(el)) continue;
-        const id = (el.id || "").toLowerCase();
-        const clase = (el.className || "").toString().toLowerCase();
-        const texto = (el.textContent || "").toLowerCase();
-        const title = (el.getAttribute("title") || "").toLowerCase();
-        const ariaLabel = (el.getAttribute("aria-label") || "").toLowerCase();
-        if (id.includes("dl-button") || id.includes("download") || clase.includes("download") || texto.includes("download") || texto.includes("descargar") || title.includes("download") || ariaLabel.includes("download")) {
-          return el;
-        }
-      }
-    } catch (e) {
-      console.error("Error al buscar elemento de bot\xF3n de descarga:", e);
-    }
-    return null;
+    return activeSite.findDownloadButton(document, (el) => !el.closest(uiSelector) && elementoVisible(el));
   }
   async function buscarBotonDescarga(opciones = {}) {
     const intentos = opciones.intentos ?? CONFIGURACION.intentosBusquedaBoton;
@@ -891,7 +1017,8 @@
       try {
         const boton = obtenerElementoBotonDescarga();
         if (boton) {
-          vincularEventosBotonDescarga(boton);
+          boton.dataset.hitomiTrigger = "true";
+          actualizarEstadoVisualBotonNativo(boton);
           return boton;
         }
       } catch (e) {
@@ -901,126 +1028,59 @@
     }
     return null;
   }
+  function buildFilename(style = leerValorGM(CLAVES.estiloSeparador, "pipe")) {
+    const gallery = readGallery(activeSite, document);
+    return obtenerNombreFinalCompleto({
+      tituloOriginal: ESTADO.titulosEditadosPorPestana.get(ID_PESTANA) || gallery.titulo,
+      autor: ESTADO.autoresEditadosPorPestana.get(ID_PESTANA) || gallery.autor,
+      serie: gallery.serie,
+      tagsSeleccionados: ESTADO.tagsSeleccionadosPorPestana.get(ID_PESTANA),
+      personajesSeleccionados: ESTADO.personajesSeleccionadosPorPestana.get(ID_PESTANA),
+      estiloSeparador: style
+    });
+  }
   function generarNombreFinalConExtension(referenciaUrl = "") {
-    let nombreBase = ESTADO.ultimoNombreFinal;
-    if (!nombreBase) {
-      const autor = ESTADO.autoresEditadosPorPestana.get(ID_PESTANA) || obtenerAutorOEstadoInicial();
-      const tituloBase = ESTADO.titulosEditadosPorPestana.get(ID_PESTANA) || document.title || "";
-      const tagsSeleccionados = ESTADO.tagsSeleccionadosPorPestana.get(ID_PESTANA) || [];
-      const personajesSeleccionados = ESTADO.personajesSeleccionadosPorPestana.get(ID_PESTANA) || [];
-      const estiloSeparador = leerValorGM(CLAVES.estiloSeparador, "pipe");
-      nombreBase = obtenerNombreFinalCompleto({
-        tituloOriginal: tituloBase,
-        autor,
-        tagsSeleccionados,
-        personajesSeleccionados,
-        estiloSeparador
-      });
-    }
+    const nombreBase = ESTADO.ultimoNombreFinal || buildFilename();
     if (!nombreBase) return "";
-    const usarCbz = leerValorGM(CLAVES.usarCbz, false);
-    const baseLimpia = nombreBase.replace(/\.(zip|cbz)$/i, "");
-    let resultado;
-    if (usarCbz) {
-      resultado = `${baseLimpia}.cbz`;
-    } else {
-      const matchExt = (referenciaUrl || "").match(/\.([a-z0-9]{2,4})(?:[\?#]|$)/i);
-      let extension = matchExt ? `.${matchExt[1]}` : ".zip";
-      if (extension.toLowerCase() === ".cbz" && !usarCbz) {
-        extension = ".zip";
-      }
-      resultado = `${baseLimpia}${extension}`;
-    }
-    return resultado.replace(/[/\\]/g, "-");
+    const base = nombreBase.replace(/\.(zip|cbz)$/i, "");
+    const extension = referenciaUrl.match(/\.(\w{2,4})(?:[?#]|$)/i)?.[1] || "zip";
+    const fallback = extension.toLowerCase() === "cbz" ? "zip" : extension;
+    const format = ESTADO.archiveFormat || (leerValorGM(CLAVES.usarCbz, false) ? "cbz" : fallback);
+    return `${base}.${format}`.replace(/[/\\]/g, "-");
   }
-  function esElementoBotonDescarga(elemento) {
-    if (!elemento || typeof elemento !== "object") return false;
-    try {
-      const href = elemento.getAttribute && elemento.getAttribute("href") || elemento.href || "";
-      const hrefLower = typeof href === "string" ? href.toLowerCase() : "";
-      const claseStr = (elemento.className || "").toString().toLowerCase();
-      const idStr = (elemento.id || "").toLowerCase();
-      if (hrefLower.includes("/reader/") || hrefLower.includes("/galleries/") || hrefLower.includes("/artist/") || hrefLower.includes("/group/") || hrefLower.includes("/tag/") || hrefLower.includes("/series/") || hrefLower.includes("/character/") || hrefLower.includes("/language/") || claseStr.includes("thumbnail") || elemento.closest && elemento.closest(".thumbnail-container, .thumbnail-list, #gallery-images, .gallery-preview")) {
-        if (elemento.hasAttribute && elemento.hasAttribute("download")) {
-          elemento.removeAttribute("download");
-        }
-        return false;
-      }
-      if (ESTADO.permitirClicForzado) {
-        return true;
-      }
-      if (idStr === "dl-button" || claseStr.includes("dl-button") || elemento.hasAttribute && elemento.hasAttribute("data-hitomi-nombre-final")) {
-        return true;
-      }
-      if (claseStr.includes("download") || idStr && idStr.includes("download")) {
-        return true;
-      }
-      if (hrefLower.includes("/download/") || hrefLower.endsWith(".zip") || hrefLower.endsWith(".cbz") || hrefLower.startsWith("blob:")) {
-        return true;
-      }
-      if (elemento.hasAttribute && elemento.hasAttribute("download")) {
-        const downloadVal = (elemento.getAttribute("download") || "").toLowerCase();
-        if (downloadVal && (downloadVal.endsWith(".zip") || downloadVal.endsWith(".cbz") || downloadVal.includes("."))) {
-          return true;
-        }
-      }
-    } catch (e) {
-      console.error("Error al evaluar esElementoBotonDescarga:", e);
-    }
-    return false;
+  function esElementoBotonDescarga(element, reference = "") {
+    if (!element?.closest || element.closest(uiSelector)) return false;
+    return activeSite.isDownload(element, ESTADO.permitirClicForzado, reference);
   }
-  function limpiarAtributosDescargaInvalidos() {
-    try {
-      if (typeof document === "undefined") return;
-      const enlacesLectura = document.querySelectorAll("a[href*='/reader/'], .thumbnail-container a, .thumbnail-list a");
-      enlacesLectura.forEach((a) => {
-        if (a.hasAttribute("download")) {
-          a.removeAttribute("download");
-        }
-      });
-    } catch {
+  function applyFilename(target, filename) {
+    if (!filename) return;
+    const elements = /* @__PURE__ */ new Set([target, target.closest("a"), ...target.querySelectorAll("a")]);
+    for (const el of elements) {
+      if (el) el.setAttribute("download", filename);
     }
+  }
+  function interceptClick(event) {
+    const target = event.target?.closest?.("a, button, [role='button'], [download], [data-hitomi-trigger]");
+    if (!target || target.closest(uiSelector)) return;
+    activeSite.prepareLinks(document);
+    if (!ESTADO.permitirClicForzado) {
+      const action = activeSite.getManualAction(target);
+      if (action) {
+        if (!handleManualDownload(event, action.trigger)) return;
+        ESTADO.archiveFormat = action.format;
+        ESTADO.ultimoNombreFinal = buildFilename();
+      }
+    }
+    if (!esElementoBotonDescarga(target)) return;
+    const ref = target.getAttribute("download") || target.getAttribute("href") || "";
+    applyFilename(target, generarNombreFinalConExtension(ref));
   }
   function interceptarDescargasNativas() {
     if (interceptorRegistrado) return;
     interceptorRegistrado = true;
     try {
-      limpiarAtributosDescargaInvalidos();
-      if (typeof document !== "undefined") {
-        document.addEventListener("click", (evento) => {
-          try {
-            limpiarAtributosDescargaInvalidos();
-            const target = evento.target ? evento.target.closest("a, button, #dl-button, .download-button, [download]") || evento.target : null;
-            if (!target) return;
-            if (esElementoBotonDescarga(target)) {
-              const estaBloqueadoNativo = leerValorGM(CLAVES.bloquearBotonNativo, false);
-              if (estaBloqueadoNativo && !ESTADO.permitirClicForzado) {
-                evento.preventDefault();
-                evento.stopImmediatePropagation();
-                return;
-              }
-              const ref = target.getAttribute("download") || target.download || target.getAttribute("href") || target.href || "";
-              const nombreConExt = generarNombreFinalConExtension(ref);
-              if (nombreConExt) {
-                const elementosTarget = /* @__PURE__ */ new Set([
-                  target,
-                  target.closest ? target.closest("a") : null,
-                  ...Array.from(target.querySelectorAll ? target.querySelectorAll("a") : [])
-                ]);
-                elementosTarget.forEach((el) => {
-                  if (!el) return;
-                  el.setAttribute("download", nombreConExt);
-                  if ("download" in el) {
-                    el.download = nombreConExt;
-                  }
-                });
-              }
-            }
-          } catch (err) {
-            console.error("Error en interceptor global de clics:", err);
-          }
-        }, true);
-      }
+      activeSite.prepareLinks(document);
+      document.addEventListener("click", interceptClick, true);
       if (typeof HTMLAnchorElement !== "undefined") {
         const originalClick = HTMLAnchorElement.prototype.click;
         HTMLAnchorElement.prototype.click = function(...args) {
@@ -1044,7 +1104,7 @@
             const originalSet = descriptor.set;
             Object.defineProperty(HTMLAnchorElement.prototype, "download", {
               set: function(valor) {
-                if (esElementoBotonDescarga(this)) {
+                if (esElementoBotonDescarga(this, valor)) {
                   const nombreConExt = generarNombreFinalConExtension(valor || this.href || "");
                   return originalSet.call(this, nombreConExt || valor);
                 }
@@ -1061,7 +1121,7 @@
           const originalSetAttribute = HTMLAnchorElement.prototype.setAttribute;
           HTMLAnchorElement.prototype.setAttribute = function(nombreAtributo, valorAtributo, ...restoArgs) {
             if (typeof nombreAtributo === "string" && nombreAtributo.toLowerCase() === "download") {
-              if (esElementoBotonDescarga(this)) {
+              if (esElementoBotonDescarga(this, valorAtributo)) {
                 const nombreConExt = generarNombreFinalConExtension(valorAtributo || this.href || "");
                 return originalSetAttribute.call(this, nombreAtributo, nombreConExt || valorAtributo, ...restoArgs);
               }
@@ -1078,44 +1138,14 @@
           window.URL.createObjectURL = function(object) {
             const url = originalCreateObjectURL.call(this, object);
             try {
-              if (url && typeof url === "string") {
-                const nombreConExt = generarNombreFinalConExtension(url);
-                if (nombreConExt && typeof document !== "undefined") {
-                  setTimeout(() => {
-                    try {
-                      const enlacesConBlob = document.querySelectorAll(`a[href="${url}"]`);
-                      enlacesConBlob.forEach((a) => {
-                        if (esElementoBotonDescarga(a)) {
-                          a.setAttribute("download", nombreConExt);
-                          a.download = nombreConExt;
-                        }
-                      });
-                    } catch {
-                    }
-                  }, 0);
+              setTimeout(() => {
+                for (const link of document.querySelectorAll(`a[href="${url}"]`)) {
+                  if (esElementoBotonDescarga(link)) applyFilename(link, generarNombreFinalConExtension(url));
                 }
-              }
+              }, 0);
             } catch {
             }
             return url;
-          };
-        } catch {
-        }
-      }
-      if (typeof window !== "undefined" && typeof window.fetch === "function") {
-        try {
-          const originalFetch = window.fetch;
-          window.fetch = async function(input, init) {
-            return originalFetch.apply(this, arguments);
-          };
-        } catch {
-        }
-      }
-      if (typeof XMLHttpRequest !== "undefined" && XMLHttpRequest.prototype && typeof XMLHttpRequest.prototype.open === "function") {
-        try {
-          const originalXhrOpen = XMLHttpRequest.prototype.open;
-          XMLHttpRequest.prototype.open = function(method, url, ...resto) {
-            return originalXhrOpen.call(this, method, url, ...resto);
           };
         } catch {
         }
@@ -1124,117 +1154,44 @@
       console.error("Error al registrar interceptor multinivel de descargas:", e);
     }
   }
-  function confirmarYEjecutarClic(boton, esForzado = false, tagsSeleccionados = [], personajesSeleccionados = [], estiloSeparador = null, tituloPersonalizado = null, autorPersonalizado = null) {
-    if (!boton) return false;
-    let fueClickeadoConExito = false;
-    try {
-      interceptarDescargasNativas();
-      if (Array.isArray(tagsSeleccionados)) {
-        ESTADO.tagsSeleccionadosPorPestana.set(ID_PESTANA, tagsSeleccionados);
+  function confirmarYEjecutarClic(action, options) {
+    const { tagsSeleccionados = [], personajesSeleccionados = [], estiloSeparador, tituloPersonalizado, autorPersonalizado, format } = options;
+    ESTADO.tagsSeleccionadosPorPestana.set(ID_PESTANA, tagsSeleccionados);
+    ESTADO.personajesSeleccionadosPorPestana.set(ID_PESTANA, personajesSeleccionados);
+    if (tituloPersonalizado) ESTADO.titulosEditadosPorPestana.set(ID_PESTANA, tituloPersonalizado.trim());
+    if (autorPersonalizado) ESTADO.autoresEditadosPorPestana.set(ID_PESTANA, autorPersonalizado.trim());
+    const name = buildFilename(estiloSeparador);
+    ESTADO.ultimoNombreFinal = name;
+    ESTADO.archiveFormat = format;
+    const filename = generarNombreFinalConExtension();
+    if (name) {
+      document.title = name.replace(/\.(cbz|zip)$/i, "");
+      action.setAttribute("data-hitomi-nombre-final", filename);
+      if (tagsSeleccionados.length) {
+        action.setAttribute("data-hitomi-tags", formatearCadenaTags(tagsSeleccionados, estiloSeparador));
       }
-      if (Array.isArray(personajesSeleccionados)) {
-        ESTADO.personajesSeleccionadosPorPestana.set(ID_PESTANA, personajesSeleccionados);
-      }
-      if (tituloPersonalizado && typeof tituloPersonalizado === "string" && tituloPersonalizado.trim()) {
-        ESTADO.titulosEditadosPorPestana.set(ID_PESTANA, tituloPersonalizado.trim());
-      }
-      if (autorPersonalizado && typeof autorPersonalizado === "string" && autorPersonalizado.trim()) {
-        ESTADO.autoresEditadosPorPestana.set(ID_PESTANA, autorPersonalizado.trim());
-      }
-      const teniaProcesado = boton.getAttribute("data-hitomi-procesado");
-      const estiloPointerPrevio = boton.style.pointerEvents;
-      const deshabilitadoPrevio = boton.disabled;
-      const estiloActivo = estiloSeparador || leerValorGM(CLAVES.estiloSeparador, "pipe");
-      const autorTarget = autorPersonalizado && typeof autorPersonalizado === "string" && autorPersonalizado.trim() ? autorPersonalizado.trim() : ESTADO.autoresEditadosPorPestana.get(ID_PESTANA) || obtenerAutorOEstadoInicial();
-      const tituloBase = tituloPersonalizado && typeof tituloPersonalizado === "string" && tituloPersonalizado.trim() ? tituloPersonalizado.trim() : ESTADO.titulosEditadosPorPestana.get(ID_PESTANA) || document.title;
-      const tagsEfectivos = Array.isArray(tagsSeleccionados) && tagsSeleccionados.length > 0 ? tagsSeleccionados : ESTADO.tagsSeleccionadosPorPestana.get(ID_PESTANA) || [];
-      const personajesEfectivos = Array.isArray(personajesSeleccionados) && personajesSeleccionados.length > 0 ? personajesSeleccionados : ESTADO.personajesSeleccionadosPorPestana.get(ID_PESTANA) || [];
-      const nombreFinalCompleto = obtenerNombreFinalCompleto({
-        tituloOriginal: tituloBase,
-        autor: autorTarget,
-        tagsSeleccionados: tagsEfectivos,
-        personajesSeleccionados: personajesEfectivos,
-        estiloSeparador: estiloActivo
-      });
-      if (nombreFinalCompleto) {
-        ESTADO.ultimoNombreFinal = nombreFinalCompleto;
-        const nombreLimpioConExt = generarNombreFinalConExtension("");
-        try {
-          const tituloLimpioSinExt = nombreFinalCompleto.replace(/\.cbz$/i, "").replace(/\.zip$/i, "");
-          document.title = tituloLimpioSinExt;
-        } catch {
-        }
-        const elementosTarget = /* @__PURE__ */ new Set([
-          boton,
-          boton.closest ? boton.closest("a") : null,
-          ...Array.from(boton.querySelectorAll ? boton.querySelectorAll("a") : [])
-        ]);
-        elementosTarget.forEach((el) => {
-          if (!el) return;
-          el.setAttribute("data-hitomi-nombre-final", nombreLimpioConExt);
-          if (tagsEfectivos.length > 0) {
-            el.setAttribute("data-hitomi-tags", formatearCadenaTags(tagsEfectivos, estiloActivo));
-          }
-          el.setAttribute("title", nombreLimpioConExt);
-          el.setAttribute("download", nombreLimpioConExt);
-          if ("download" in el) el.download = nombreLimpioConExt;
-        });
-      }
-      ESTADO.permitirClicForzado = true;
-      boton.removeAttribute("data-hitomi-procesado");
-      boton.style.pointerEvents = "auto";
-      if ("disabled" in boton) boton.disabled = false;
-      let eventoCapturado = false;
-      const comprobadorClic = () => {
-        eventoCapturado = true;
-      };
-      boton.addEventListener("click", comprobadorClic, { capture: true, once: true });
-      if (typeof boton.focus === "function") {
-        try {
-          boton.focus();
-        } catch {
-        }
-      }
-      if (typeof boton.click === "function") {
-        boton.click();
-      } else {
-        const mouseEvent = new MouseEvent("click", {
-          bubbles: true,
-          cancelable: true,
-          view: window
-        });
-        boton.dispatchEvent(mouseEvent);
-      }
-      fueClickeadoConExito = true;
-      if (esForzado) {
-        ESTADO.permitirClicForzado = false;
-        if (teniaProcesado) boton.setAttribute("data-hitomi-procesado", teniaProcesado);
-        boton.style.pointerEvents = estiloPointerPrevio;
-        if ("disabled" in boton) boton.disabled = deshabilitadoPrevio;
-      } else {
-        ESTADO.permitirClicForzado = false;
-      }
-    } catch (e) {
-      ESTADO.permitirClicForzado = false;
-      console.error("Error al ejecutar y confirmar clic real:", e);
-      fueClickeadoConExito = false;
+      action.title = filename;
+      applyFilename(action, filename);
     }
-    return fueClickeadoConExito;
+    let clicked = false;
+    const confirmClick = () => {
+      clicked = true;
+    };
+    action.addEventListener("click", confirmClick, { capture: true, once: true });
+    ESTADO.permitirClicForzado = true;
+    try {
+      action.click();
+      return clicked;
+    } finally {
+      ESTADO.permitirClicForzado = false;
+      action.removeEventListener("click", confirmClick, true);
+    }
   }
   async function ejecutarOrdenDescarga(identificadorOrden, opciones = {}) {
-    const { forzar = false, tagsSeleccionados = [], personajesSeleccionados = [], estiloSeparador = null, tituloPersonalizado = null, autorPersonalizado = null } = opciones;
-    if (Array.isArray(tagsSeleccionados)) {
-      ESTADO.tagsSeleccionadosPorPestana.set(ID_PESTANA, tagsSeleccionados);
-    }
-    if (Array.isArray(personajesSeleccionados)) {
-      ESTADO.personajesSeleccionadosPorPestana.set(ID_PESTANA, personajesSeleccionados);
-    }
-    if (tituloPersonalizado) {
-      ESTADO.titulosEditadosPorPestana.set(ID_PESTANA, tituloPersonalizado);
-    }
-    if (autorPersonalizado) {
-      ESTADO.autoresEditadosPorPestana.set(ID_PESTANA, autorPersonalizado);
-    }
+    const { forzar = false, format = leerValorGM(CLAVES.usarCbz, false) ? "cbz" : "zip" } = opciones;
+    const galleryUrl = normalizarUrl(opciones.url || location.href);
+    if (galleryUrl !== normalizarUrl(location.href)) return "galeria_cambiada";
+    if (format !== "zip" && format !== "cbz") return "formato_invalido";
     if (ESTADO.ordenesEjecutadas.has(identificadorOrden)) {
       return "orden_repetida";
     }
@@ -1253,18 +1210,22 @@
     }
     try {
       ESTADO.ordenesEjecutadas.add(identificadorOrden);
-      const clicConfirmado = confirmarYEjecutarClic(boton, forzar, tagsSeleccionados, personajesSeleccionados, estiloSeparador, tituloPersonalizado, autorPersonalizado);
+      const action = await activeSite.resolveAction(boton, format, elementoVisible);
+      if (!action || !action.isConnected) return "formato_no_disponible";
+      if (galleryUrl !== normalizarUrl(location.href)) return "galeria_cambiada";
+      const clicConfirmado = confirmarYEjecutarClic(action, { ...opciones, format });
       if (!clicConfirmado) {
         console.warn(obtenerHora(), "Clic no confirmado o bloqueado en el elemento objetivo.");
         return "error_click";
       }
-      guardarPaginaProcesada(location.href, forzar);
+      guardarPaginaProcesada(galleryUrl, forzar);
       marcarBotonComoProcesado(boton, forzar);
       const cerrarPestana = leerValorGM(CLAVES.cerrarPestana, false);
       if (cerrarPestana) {
         setTimeout(() => {
           try {
-            console.log(obtenerHora(), "Cerrando pesta\xF1a autom\xE1ticamente tras completar descarga...");
+            if (galleryUrl !== normalizarUrl(location.href)) return;
+            console.log(obtenerHora(), "Cerrando pesta\xF1a tras iniciar descarga...");
             window.close();
           } catch (e) {
             console.warn("No se pudo cerrar la pesta\xF1a autom\xE1ticamente:", e);
@@ -1279,15 +1240,17 @@
       return "error";
     }
   }
-  var interceptorRegistrado;
+  var uiSelector, interceptorRegistrado;
   var init_download = __esm({
     "src/core/download.js"() {
       init_constants();
       init_dom();
       init_memory();
       init_badge();
-      init_author();
+      init_registry();
+      init_gallery();
       init_tags();
+      uiSelector = `#${CONFIGURACION.ids.anfitrion}`;
       interceptorRegistrado = false;
     }
   });
@@ -1636,6 +1599,30 @@
       overflow-y: auto;
     }
 
+    .hitomi-seccion-opciones input[type="checkbox"] {
+      margin: 0;
+    }
+
+    #hitomi-contenedor-pills {
+      max-height: none;
+    }
+
+    .hitomi-tag-group {
+      flex-basis: 100%;
+      font-size: 12px;
+      color: #bfcfe1;
+      margin-top: 4px;
+    }
+
+    #hitomi-archive-format {
+      padding: 3px 6px;
+      border-radius: 5px;
+      background: #252e38;
+      color: #f0f6fc;
+      border: 1px solid #4f6275;
+      font: inherit;
+    }
+
     .hitomi-pill-tag {
       font-size: 11px;
       padding: 5px 10px;
@@ -1792,41 +1779,43 @@
       ultimoCheckClickeado = checkbox;
     });
   }
-  function mostrarModalSeleccionTags(pestanaId, tituloPestana, tagsDisponibles = [], tagsPreseleccionados = [], callbackGuardar, personajesDisponibles = [], personajesPreseleccionados = []) {
+  function mostrarModalSeleccionTags(tab, callbackGuardar) {
+    const { id: pestanaId, tagsDisponibles, personajesDisponibles, serie } = tab;
+    const tituloPestana = ESTADO.titulosEditadosPorPestana.get(pestanaId) || tab.titulo;
     const interfaz = obtenerOCrearAnfitrionUI(CONFIGURACION.ids.anfitrion);
     const backdropTag = document.createElement("div");
     backdropTag.className = "hitomi-tag-modal-backdrop";
-    const tagsSeleccionadosSet = new Set(
-      Array.isArray(tagsPreseleccionados) && tagsPreseleccionados.length > 0 ? tagsPreseleccionados : ESTADO.tagsSeleccionadosPorPestana.get(pestanaId) || []
-    );
-    const personajesSeleccionadosSet = new Set(
-      Array.isArray(personajesPreseleccionados) && personajesPreseleccionados.length > 0 ? personajesPreseleccionados : ESTADO.personajesSeleccionadosPorPestana.get(pestanaId) || []
-    );
-    const todosLosTagsDisponibles = /* @__PURE__ */ new Set();
-    (tagsDisponibles || []).forEach((t) => {
-      const clean = typeof t === "object" ? t.clean : t;
-      if (clean) todosLosTagsDisponibles.add(clean);
-    });
-    tagsSeleccionadosSet.forEach((t) => {
-      if (t) todosLosTagsDisponibles.add(t);
-    });
-    let estiloActual = leerValorGM(CLAVES.estiloSeparador, "pipe");
-    let incluirSerieActual = leerValorGM(CLAVES.incluirSerie, false);
+    const tagsSeleccionadosSet = new Set(ESTADO.tagsSeleccionadosPorPestana.get(pestanaId));
+    const personajesSeleccionadosSet = new Set(ESTADO.personajesSeleccionadosPorPestana.get(pestanaId));
+    const groupByTag = /* @__PURE__ */ new Map();
+    for (const tag of tagsDisponibles) {
+      const name = typeof tag === "string" ? tag : tag.clean;
+      if (name) groupByTag.set(name, tag.group || "tags");
+    }
+    const todosLosTagsDisponibles = /* @__PURE__ */ new Set([...groupByTag.keys(), ...tagsSeleccionadosSet]);
+    const estiloActual = leerValorGM(CLAVES.estiloSeparador, "pipe");
+    const incluirSerieActual = leerValorGM(CLAVES.incluirSerie, false);
     function generarHtmlPills() {
       const listaOrdenada = Array.from(todosLosTagsDisponibles);
       if (listaOrdenada.length === 0) {
         return `<div class="hitomi-modal-vacio"><p>No hay etiquetas seleccionadas ni disponibles. Ingresa una abajo.</p></div>`;
       }
-      return listaOrdenada.map((tagClean) => {
-        const estaActivo = tagsSeleccionadosSet.has(tagClean);
-        return `<div class="hitomi-pill-tag ${estaActivo ? "activa" : ""}" data-tag="${escapeHtml(tagClean)}" title="Clic para ${estaActivo ? "desmarcar" : "seleccionar"} la etiqueta '${escapeHtml(tagClean)}'">${escapeHtml(tagClean)}</div>`;
+      const groups = [...activeSite.menu.tagGroups, { key: "custom", label: "Personalizadas" }];
+      return groups.map(({ key, label }) => {
+        const values = listaOrdenada.filter((tag) => (groupByTag.get(tag) || "custom") === key);
+        if (!values.length) return "";
+        const heading = activeSite.menu.tagGroups.length > 1 || key === "custom" ? `<strong class="hitomi-tag-group">${escapeHtml(label)}</strong>` : "";
+        return heading + values.map((tag) => {
+          const selected = tagsSeleccionadosSet.has(tag);
+          return `<div class="hitomi-pill-tag ${selected ? "activa" : ""}" data-tag="${escapeHtml(tag)}" title="Alternar etiqueta">${escapeHtml(tag)}</div>`;
+        }).join("");
       }).join("");
     }
     backdropTag.innerHTML = `
     <div class="hitomi-tag-modal-contenedor">
       <div class="hitomi-modal-header">
         <h3 class="hitomi-modal-titulo">
-          <img src="${CONFIGURACION.urlIcono}" class="hitomi-logo-img" style="width:20px;height:20px;border-radius:4px;object-fit:contain;" alt="Hitomi Logo" />
+          ${renderSiteIcon(activeSite.menu)}
           <span>\u{1F3F7}\uFE0F Seleccionar Tags: ${escapeHtml(tituloPestana)} <span id="hitomi-tag-badge-count" style="font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(236,72,153,0.2); color: #ec4899; border: 1px solid rgba(236,72,153,0.4); margin-left: 6px;" title="Total de etiquetas seleccionadas actualmente">(${tagsSeleccionadosSet.size} seleccionados)</span></span>
         </h3>
         <button class="hitomi-modal-cerrar" id="hitomi-tag-btn-cerrar" title="Cerrar esta ventana">\u2715</button>
@@ -1835,9 +1824,9 @@
       <div class="hitomi-modal-body">
         <!-- SECCI\xD3N DE OPCI\xD3N DE SERIE -->
         <div class="hitomi-custom-tags-contenedor" style="margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; user-select: none;">
-          <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: #f0f6fc; cursor: pointer;" title="Incluye el nombre de la serie formateado entre corchetes japoneses \u3010Serie\u3011 como sufijo al final del archivo despu\xE9s de las etiquetas">
+          <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: #f0f6fc; cursor: pointer;" title="Incluye ${activeSite.menu.seriesLabel} entre corchetes japoneses como sufijo al final del archivo despu\xE9s de las etiquetas">
             <input type="checkbox" id="hitomi-tag-check-incluir-serie" ${incluirSerieActual ? "checked" : ""} style="width: 15px; height: 15px; accent-color: #ec4899; cursor: pointer;" />
-            <span>\u{1F4FA} <strong>Incluir Serie</strong> entre corchetes japoneses \u3010...\u3011</span>
+            <span>\u{1F4FA} <strong>Incluir ${activeSite.menu.seriesLabel}</strong> \u3010${escapeHtml(serie || "...")}\u3011</span>
           </label>
         </div>
 
@@ -2065,6 +2054,20 @@
       if (typeof callbackGuardar === "function") callbackGuardar(listaFinalTags, listaFinalPersonajes);
     });
   }
+  function renderFormatControl(menu, useCbz) {
+    if (menu.formats) {
+      const format = useCbz ? "cbz" : "zip";
+      return `<label style="font-size: 12px; color: #c9d1d9;">\u{1F4E6} Formato
+      <select id="hitomi-archive-format" title="Formato de descarga nativo de ${menu.name}">
+        ${menu.formats.map((value) => `<option value="${value}" ${value === format ? "selected" : ""}>${value.toUpperCase()}</option>`).join("")}
+      </select>
+    </label>`;
+    }
+    return `<label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #c9d1d9; cursor: pointer;" title="Guardar con extensi\xF3n .cbz">
+    <input type="checkbox" id="hitomi-check-usar-cbz" ${useCbz ? "checked" : ""} style="accent-color: #ec4899; cursor: pointer; width: 15px; height: 15px;" />
+    <span>\u{1F4E6} Formato <strong>.cbz</strong></span>
+  </label>`;
+  }
   function mostrarPopupConfirmacion(pastilla, modoForzadoInicial = null) {
     let modoForzado = modoForzadoInicial !== null ? modoForzadoInicial : leerValorGM(CLAVES.modoForzado, false);
     const interfaz = obtenerOCrearAnfitrionUI(CONFIGURACION.ids.anfitrion);
@@ -2082,7 +2085,7 @@
       const usarCbz = leerValorGM(CLAVES.usarCbz, false);
       const cerrarPestana = leerValorGM(CLAVES.cerrarPestana, false);
       const bloquearBotonNativo = leerValorGM(CLAVES.bloquearBotonNativo, false);
-      if (!pestanasInicializadas) {
+      if (!pestanasInicializadas && totalPestanas > 0) {
         pestanasInfo.forEach((p) => pestanasMarcadasSet.add(p.id));
         pestanasInicializadas = true;
       }
@@ -2092,8 +2095,8 @@
       <div class="hitomi-modal-contenedor">
         <div class="hitomi-modal-header">
           <h3 class="hitomi-modal-titulo">
-            <img src="${CONFIGURACION.urlIcono}" class="hitomi-logo-img" style="width:20px;height:20px;border-radius:4px;object-fit:contain;" alt="Hitomi Logo" />
-            <span>\u{1F4CB} Pesta\xF1as Detectadas (${totalPestanas})</span>
+            ${renderSiteIcon(activeSite.menu)}
+            <span>\u{1F4CB} ${activeSite.menu.name} \xB7 Pesta\xF1as Detectadas (${totalPestanas})</span>
             <span class="hitomi-modal-badge-modo ${modoForzado ? "forzado" : "normal"}" title="${modoForzado ? "Modo Forzado: Permite volver a descargar c\xF3mics que ya hab\xEDas procesado previamente" : "Modo Normal: Omite c\xF3mics ya procesados y solo descarga c\xF3mics nuevos"}">
               ${modoForzado ? "\u26A1 Modo Forzado" : "\u2713 Modo Normal"}
             </span>
@@ -2107,7 +2110,7 @@
           </p>
 
           ${totalPestanas === 0 ? `<div class="hitomi-modal-vacio">
-                   <p>No se encontraron pesta\xF1as de Hitomi ${modoForzado ? "disponibles" : "pendientes"}.</p>
+                   <p>No se encontraron pesta\xF1as de ${activeSite.menu.name} ${modoForzado ? "disponibles" : "pendientes"}.</p>
                  </div>` : `
                  <!-- SECCI\xD3N DE OPCIONES Y CONFIGURACI\xD3N -->
                  <div class="hitomi-seccion-opciones" style="margin-bottom: 12px; padding: 10px 14px; background: #192028; border: 1px solid #2d3748; border-radius: 10px;">
@@ -2115,23 +2118,20 @@
                      \u2699\uFE0F OPCIONES DE DESCARGA
                    </div>
                    <div style="display: flex; align-items: center; justify-content: flex-start; gap: 14px; flex-wrap: wrap; user-select: none;">
-                     <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                     <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                        <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #f0f6fc; cursor: pointer;" title="Marcar o desmarcar todos los c\xF3mics de la lista de una sola vez">
                          <input type="checkbox" id="hitomi-check-master-pestanas" ${todosMarcadosInicial ? "checked" : ""} style="width: 15px; height: 15px; accent-color: #ec4899; cursor: pointer;" title="Marcar o desmarcar todo" />
                          <span id="hitomi-label-master-pestanas">${todosMarcadosInicial ? "Deseleccionar Todo" : "Seleccionar Todo"}</span>
                        </label>
 
-                       <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #c9d1d9; cursor: pointer;" title="Guardar los archivos descargados formateados con la extensi\xF3n de c\xF3mic .cbz">
-                         <input type="checkbox" id="hitomi-check-usar-cbz" ${usarCbz ? "checked" : ""} style="accent-color: #ec4899; cursor: pointer; width: 15px; height: 15px;" title="Activar/desactivar guardado con extensi\xF3n .cbz" />
-                         <span>\u{1F4E6} Formato <strong>.cbz</strong></span>
-                       </label>
+                       ${renderFormatControl(activeSite.menu, usarCbz)}
 
                        <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #c9d1d9; cursor: pointer;" title="Cierra autom\xE1ticamente cada pesta\xF1a del navegador despu\xE9s de iniciar su descarga">
                          <input type="checkbox" id="hitomi-check-cerrar-pestana" ${cerrarPestana ? "checked" : ""} style="accent-color: #ec4899; cursor: pointer; width: 15px; height: 15px;" title="Activar/desactivar cierre autom\xE1tico de pesta\xF1as descargadas" />
                          <span>\u{1F6AA} <strong>Cerrar pesta\xF1as</strong></span>
                        </label>
 
-                       <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #c9d1d9; cursor: pointer;" title="Bloquea los clics directos sobre el bot\xF3n de descarga nativo (#dl-button) de Hitomi.la para prevenir descargas accidentales">
+                       <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #c9d1d9; cursor: pointer;" title="Bloquea los clics directos sobre el bot\xF3n de descarga nativo de ${activeSite.host} para prevenir descargas accidentales">
                          <input type="checkbox" id="hitomi-check-bloquear-boton-nativo" ${bloquearBotonNativo ? "checked" : ""} style="accent-color: #ec4899; cursor: pointer; width: 15px; height: 15px;" title="Activar/desactivar bloqueo de bot\xF3n de descarga nativo de la p\xE1gina" />
                          <span>\u{1F6E1}\uFE0F <strong>Bloquear bot\xF3n nativo</strong></span>
                        </label>
@@ -2190,7 +2190,7 @@
         <!-- PIE DE MODAL / SECCI\xD3N DE ACCIONES (BOTONES DE EJECUCI\xD3N) -->
         <div class="hitomi-modal-footer">
           <div class="hitomi-modal-acciones-secundarias">
-            <button class="hitomi-btn hitomi-btn-secundario" id="hitomi-btn-reescanear" title="Volver a buscar las pesta\xF1as de Hitomi abiertas en el navegador y actualizar la lista">
+            <button class="hitomi-btn hitomi-btn-secundario" id="hitomi-btn-reescanear" title="Volver a buscar las pesta\xF1as de ${activeSite.menu.name} abiertas en el navegador y actualizar la lista">
               \u{1F504} Re-escanear
             </button>
             ${!modoForzado ? `<button class="hitomi-btn hitomi-btn-advertencia" id="hitomi-btn-modo-forzado" title="Permitir volver a descargar c\xF3mics que ya hab\xEDas guardado anteriormente">
@@ -2212,6 +2212,9 @@
         </div>
       </div>
     `;
+      backdrop.querySelector("#hitomi-archive-format")?.addEventListener("change", (event) => {
+        guardarValorGM(CLAVES.usarCbz, event.target.value === "cbz");
+      });
       const checkCbz = backdrop.querySelector("#hitomi-check-usar-cbz");
       if (checkCbz) {
         checkCbz.addEventListener("change", () => {
@@ -2301,15 +2304,7 @@
           const pInfo = pestanasInfo.find((item) => item.id === pId);
           if (!pInfo) return;
           sincronizarEstadoCheckboxes();
-          mostrarModalSeleccionTags(
-            pId,
-            ESTADO.titulosEditadosPorPestana.get(pId) || pInfo.titulo,
-            pInfo.tagsDisponibles || [],
-            ESTADO.tagsSeleccionadosPorPestana.get(pId) || [],
-            () => renderizarContenidoModal(),
-            pInfo.personajesDisponibles || [],
-            ESTADO.personajesSeleccionadosPorPestana.get(pId) || []
-          );
+          mostrarModalSeleccionTags(pInfo, renderizarContenidoModal);
         });
       }
       backdrop.querySelector("#hitomi-btn-cerrar-modal").addEventListener("click", cerrarModal);
@@ -2345,6 +2340,7 @@
         ESTADO.tagsSeleccionadosPorPestana.clear();
         ESTADO.personajesSeleccionadosPorPestana.clear();
         pestanasMarcadasSet.clear();
+        pestanasInicializadas = false;
         await solicitarSincronizacionGlobalPestanas(modoForzado);
         renderizarContenidoModal();
       });
@@ -2384,7 +2380,7 @@
     interfaz.appendChild(backdrop);
     renderizarContenidoModal();
     solicitarSincronizacionGlobalPestanas(modoForzado).then(() => {
-      if (document.getElementById(CONFIGURACION.ids.modalBackdrop)) {
+      if (backdrop.isConnected) {
         renderizarContenidoModal();
       }
     }).catch(() => {
@@ -2392,6 +2388,7 @@
   }
   var init_modal = __esm({
     "src/ui/modal.js"() {
+      init_registry();
       init_constants();
       init_presence();
       init_memory();
@@ -2449,6 +2446,15 @@
       vertical-align: middle;
     }
 
+    .hitomi-logo-letter {
+      display: inline-grid;
+      place-items: center;
+      background: #c92454;
+      color: white;
+      font: italic 800 15px/1 system-ui, sans-serif;
+      flex-shrink: 0;
+    }
+
     .hitomi-punto {
       width: 8px;
       height: 8px;
@@ -2477,41 +2483,37 @@
     }
   `);
   }
+  function renderPill(message = `${activeSite.menu.name} DL`) {
+    return `
+    ${renderSiteIcon(activeSite.menu)}
+    <span class="hitomi-punto"></span>
+    <strong>${escapeHtml(message)}</strong>
+  `;
+  }
   function mostrarEstado(elemento, mensaje, tipo) {
     if (!elemento) return;
     if (timerMostrarEstado) {
       clearTimeout(timerMostrarEstado);
       timerMostrarEstado = null;
     }
-    const textoBase = `
-    <img src="${CONFIGURACION.urlIcono}" class="hitomi-logo-img" alt="Hitomi Logo" />
-    <span class="hitomi-punto"></span>
-    <strong>Hitomi DL</strong>
-  `;
-    elemento.innerHTML = `
-    <img src="${CONFIGURACION.urlIcono}" class="hitomi-logo-img" alt="Hitomi Logo" />
-    <span class="hitomi-punto"></span>
-    <strong>${mensaje}</strong>
-  `;
+    elemento.innerHTML = renderPill(mensaje);
     elemento.classList.remove("hitomi-ok", "hitomi-error");
     elemento.classList.add(tipo === "correcto" ? "hitomi-ok" : "hitomi-error");
     timerMostrarEstado = setTimeout(() => {
-      elemento.innerHTML = textoBase;
+      elemento.innerHTML = renderPill();
       elemento.classList.remove("hitomi-ok", "hitomi-error");
       timerMostrarEstado = null;
     }, 1500);
   }
   function montarPastilla() {
-    if (ESTADO.botonPastilla || !esPaginaHitomi()) return;
+    if (ESTADO.botonPastilla || !activeSite) return;
     const interfaz = obtenerOCrearAnfitrionUI(CONFIGURACION.ids.anfitrion);
     const pastilla = document.createElement("div");
     pastilla.id = CONFIGURACION.ids.pastilla;
-    pastilla.innerHTML = `
-    <img src="${CONFIGURACION.urlIcono}" class="hitomi-logo-img" alt="Hitomi Logo" />
-    <span class="hitomi-punto"></span>
-    <strong>Hitomi DL</strong>
-  `;
-    pastilla.title = "\u26A1 Hitomi Download Manager\n- Clic normal: Abrir panel de descargas de pesta\xF1as abiertas\n- Shift + Clic: Limpiar memoria de p\xE1ginas procesadas";
+    pastilla.innerHTML = renderPill();
+    pastilla.title = `\u26A1 ${activeSite.menu.name} Download Manager
+- Clic normal: Abrir panel de descargas de pesta\xF1as abiertas
+- Shift + Clic: Limpiar memoria de p\xE1ginas procesadas`;
     pastilla.addEventListener("click", (evento) => {
       if (evento.shiftKey) {
         limpiarMemoriaProcesadas();
@@ -2529,6 +2531,7 @@
   var init_pill = __esm({
     "src/ui/pill.js"() {
       init_constants();
+      init_registry();
       init_dom();
       init_memory();
       init_badge();
@@ -2541,56 +2544,72 @@
 /* ════════════════════════════════════════════════════════════ */
 /*                MÓDULO: src/core/presence.js                */
 /* ════════════════════════════════════════════════════════════ */
-  async function publicarEstadoPestana(forzar = false) {
-    if (!esPaginaHitomi() || publicandoEstado) return;
+  function syncGallery(id, url) {
+    const current = normalizarUrl(url);
+    const previous = galleryUrls.get(id);
+    galleryUrls.set(id, current);
+    if (!previous || previous === current) return;
+    ESTADO.autoresEditadosPorPestana.delete(id);
+    ESTADO.titulosEditadosPorPestana.delete(id);
+    ESTADO.tagsSeleccionadosPorPestana.delete(id);
+    ESTADO.personajesSeleccionadosPorPestana.delete(id);
+    if (id === ID_PESTANA) {
+      ESTADO.ultimoNombreFinal = null;
+      ESTADO.archiveFormat = null;
+    }
+  }
+  async function publicarEstadoPestana() {
+    if (!activeSite || publicandoEstado) return;
     publicandoEstado = true;
     try {
       const boton = await buscarBotonDescarga({ intentos: 3, pausa: 80 });
-      const memoria = obtenerMemoriaPaginasProcesadas();
-      const estadoActual = obtenerEstadoPaginaProcesada(location.href, memoria);
-      if (boton && estadoActual.procesada) {
-        marcarBotonComoProcesado(boton, estadoActual.esForzada);
+      if (!boton || !elementoVisible(boton)) {
+        if (leerValorGM(CLAVES.presencia(ID_PESTANA), 0)) eliminarPresenciaPestana();
+        return;
       }
-      const tieneBoton = boton && elementoVisible(boton) ? 1 : 0;
-      const autorDetectado = obtenerAutorOEstadoInicial();
-      const tituloLimpio = limpiarTituloBase(document.title || location.href, autorDetectado);
-      const tagsDisponibles = extraerTagsPagina();
-      const serieDetectada = extraerSeriePagina();
-      const personajesDetectados = extraerPersonajesPagina();
-      const ahora = Date.now();
-      guardarValorGM(CLAVES.presencia(ID_PESTANA), tieneBoton);
+      syncGallery(ID_PESTANA, location.href);
+      const estadoActual = obtenerEstadoPaginaProcesada(location.href);
+      if (estadoActual.procesada) {
+        marcarBotonComoProcesado(boton, estadoActual.esForzada);
+      } else if (boton.hasAttribute("data-hitomi-procesado")) {
+        resetearEstadoBotonDescarga();
+      }
+      const gallery = readGallery(activeSite, document);
       guardarValorGM(CLAVES.urlPestana(ID_PESTANA), location.href);
-      guardarValorGM(CLAVES.tituloPestana(ID_PESTANA), tituloLimpio);
-      guardarValorGM(CLAVES.autorPestana(ID_PESTANA), autorDetectado);
-      guardarValorGM(CLAVES.tagsPestana(ID_PESTANA), tagsDisponibles);
-      guardarValorGM(CLAVES.seriePestana(ID_PESTANA), serieDetectada);
-      guardarValorGM(CLAVES.personajesPestana(ID_PESTANA), personajesDetectados);
-      guardarValorGM(CLAVES.timestampPestana(ID_PESTANA), ahora);
-      ESTADO.ultimoEstadoPublicado = tieneBoton;
+      guardarValorGM(CLAVES.tituloPestana(ID_PESTANA), gallery.titulo);
+      guardarValorGM(CLAVES.autorPestana(ID_PESTANA), gallery.autor);
+      guardarValorGM(CLAVES.tagsPestana(ID_PESTANA), gallery.tagsDisponibles);
+      guardarValorGM(CLAVES.seriePestana(ID_PESTANA), gallery.serie);
+      guardarValorGM(CLAVES.personajesPestana(ID_PESTANA), gallery.personajesDisponibles);
+      guardarValorGM(CLAVES.timestampPestana(ID_PESTANA), Date.now());
+      guardarValorGM(CLAVES.presencia(ID_PESTANA), 1);
     } catch (e) {
       console.error("Error al publicar estado de pesta\xF1a:", e);
     } finally {
       publicandoEstado = false;
     }
   }
+  function removeTab(id) {
+    const keys = [
+      CLAVES.presencia,
+      CLAVES.urlPestana,
+      CLAVES.tituloPestana,
+      CLAVES.autorPestana,
+      CLAVES.tagsPestana,
+      CLAVES.seriePestana,
+      CLAVES.personajesPestana,
+      CLAVES.timestampPestana
+    ];
+    for (const key of keys) eliminarValorGM(key(id));
+  }
   function eliminarPresenciaPestana() {
-    try {
-      eliminarValorGM(CLAVES.presencia(ID_PESTANA));
-      eliminarValorGM(CLAVES.urlPestana(ID_PESTANA));
-      eliminarValorGM(CLAVES.tituloPestana(ID_PESTANA));
-      eliminarValorGM(CLAVES.autorPestana(ID_PESTANA));
-      eliminarValorGM(CLAVES.tagsPestana(ID_PESTANA));
-      eliminarValorGM(CLAVES.seriePestana(ID_PESTANA));
-      eliminarValorGM(CLAVES.personajesPestana(ID_PESTANA));
-      eliminarValorGM(CLAVES.timestampPestana(ID_PESTANA));
-    } catch {
-    }
+    removeTab(ID_PESTANA);
   }
   function obtenerInformacionPestanas(incluirProcesadas = false) {
     try {
-      const prefijo = "hitomi_presencia_";
+      const prefijo = CLAVES.presencia("");
       const memoria = obtenerMemoriaPaginasProcesadas();
-      const todasLasClaves = typeof GM_listValues !== "undefined" ? GM_listValues() : Object.keys(localStorage);
+      const todasLasClaves = defaultStorage.listKeys();
       const resultado = [];
       for (let i = 0; i < todasLasClaves.length; i++) {
         const clave = todasLasClaves[i];
@@ -2599,7 +2618,8 @@
         const tieneBoton = Number(leerValorGM(clave, 0)) > 0;
         if (!tieneBoton) continue;
         const url = leerValorGM(CLAVES.urlPestana(id), "");
-        if (!url) continue;
+        if (!url || !url.startsWith(`https://${activeSite.host}/`)) continue;
+        syncGallery(id, url);
         const estado = obtenerEstadoPaginaProcesada(url, memoria);
         const titulo = leerValorGM(CLAVES.tituloPestana(id), url);
         const autor = leerValorGM(CLAVES.autorPestana(id), "");
@@ -2633,35 +2653,41 @@
     mostrarEstado(pastilla, forzar ? "Forzando..." : "Procesando...", "correcto");
     try {
       const pesta\u00F1asInfo = obtenerInformacionPestanas(forzar);
-      let pesta\u00F1as = listaIds || pesta\u00F1asInfo.map((p) => p.id);
+      const selected = listaIds && new Set(listaIds);
+      const pesta\u00F1as = pesta\u00F1asInfo.filter((p) => !selected || selected.has(p.id));
       if (!pesta\u00F1as.length) {
         mostrarEstado(pastilla, "Sin pesta\xF1as", "error");
         return;
       }
       let procesadas = 0;
+      let unavailable = 0;
       const estiloSeparador = leerValorGM(CLAVES.estiloSeparador, "pipe");
-      for (const idPestana of pesta\u00F1as) {
+      const format = leerValorGM(CLAVES.usarCbz, false) ? "cbz" : "zip";
+      for (const { id: idPestana, url } of pesta\u00F1as) {
         const nonce = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         const tagsSeleccionados = ESTADO.tagsSeleccionadosPorPestana.get(idPestana) || [];
         const personajesSeleccionados = ESTADO.personajesSeleccionadosPorPestana.get(idPestana) || [];
         const tituloPersonalizado = ESTADO.titulosEditadosPorPestana.get(idPestana) || null;
         const autorPersonalizado = ESTADO.autoresEditadosPorPestana.get(idPestana) || null;
+        const order = {
+          pesta\u00F1aDestino: idPestana,
+          url,
+          nonce,
+          forzar,
+          format,
+          tagsSeleccionados,
+          personajesSeleccionados,
+          estiloSeparador,
+          tituloPersonalizado,
+          autorPersonalizado
+        };
         let respuesta = null;
         if (idPestana === ID_PESTANA) {
-          respuesta = await ejecutarOrdenDescarga(nonce, { forzar, tagsSeleccionados, personajesSeleccionados, estiloSeparador, tituloPersonalizado, autorPersonalizado });
+          respuesta = await ejecutarOrdenDescarga(nonce, order);
         } else {
           const claveRespuesta = CLAVES.respuesta(nonce, idPestana);
           eliminarValorGM(claveRespuesta);
-          guardarValorGM(CLAVES.orden, {
-            pesta\u00F1aDestino: idPestana,
-            nonce,
-            forzar,
-            tagsSeleccionados,
-            personajesSeleccionados,
-            estiloSeparador,
-            tituloPersonalizado,
-            autorPersonalizado
-          });
+          guardarValorGM(CLAVES.orden, order);
           const inicio = Date.now();
           while (Date.now() - inicio < CONFIGURACION.tiempoRespuestaPestana) {
             await esperar(100);
@@ -2671,17 +2697,14 @@
           eliminarValorGM(claveRespuesta);
         }
         console.info(obtenerHora(), `Pesta\xF1a ${idPestana} (forzar=${forzar}, local=${idPestana === ID_PESTANA}):`, respuesta);
-        if (respuesta === "correcto") {
-          const url = leerValorGM(CLAVES.urlPestana(idPestana), location.href);
-          if (url) {
-            guardarPaginaProcesada(url, forzar);
-          }
-          procesadas++;
-        }
+        if (respuesta === "correcto") procesadas++;
+        if (respuesta === "formato_no_disponible") unavailable++;
         await esperar(CONFIGURACION.tiempoEntreOrdenes);
       }
-      if (procesadas > 0) {
-        mostrarEstado(pastilla, `${procesadas} completadas`, "correcto");
+      if (unavailable) {
+        mostrarEstado(pastilla, `${format.toUpperCase()} no disponible en ${unavailable}`, "error");
+      } else if (procesadas > 0) {
+        mostrarEstado(pastilla, `${procesadas} iniciada${procesadas === 1 ? "" : "s"}`, "correcto");
       } else {
         mostrarEstado(pastilla, forzar ? "Sin acciones" : "Sin pendientes", "error");
       }
@@ -2692,8 +2715,8 @@
   }
   function limpiarRegistrosPestanasAntiguas() {
     try {
-      const prefijoUrl = "hitomi_url_";
-      const todasLasClaves = typeof GM_listValues !== "undefined" ? GM_listValues() : Object.keys(localStorage);
+      const prefijoUrl = CLAVES.urlPestana("");
+      const todasLasClaves = defaultStorage.listKeys();
       const clavesUrl = todasLasClaves.filter((clave) => clave.startsWith(prefijoUrl));
       const ahora = Date.now();
       const UMBRAL_EXPIRACION_MS = 6e4;
@@ -2703,13 +2726,7 @@
         const timestamp = Number(leerValorGM(CLAVES.timestampPestana(id), 0));
         const caducado = id !== ID_PESTANA && timestamp > 0 && ahora - timestamp > UMBRAL_EXPIRACION_MS;
         if (presencia === null || presencia === 0 || caducado) {
-          eliminarValorGM(clave);
-          eliminarValorGM(CLAVES.presencia(id));
-          eliminarValorGM(CLAVES.tituloPestana(id));
-          eliminarValorGM(CLAVES.autorPestana(id));
-          eliminarValorGM(CLAVES.tagsPestana(id));
-          eliminarValorGM(CLAVES.seriePestana(id));
-          eliminarValorGM(CLAVES.timestampPestana(id));
+          removeTab(id);
         }
       }
     } catch (e) {
@@ -2727,7 +2744,7 @@
     } catch (e) {
       console.error("Error al emitir ping de presencia IPC:", e);
     }
-    await publicarEstadoPestana(true);
+    await publicarEstadoPestana();
     await esperar(180);
     limpiarRegistrosPestanasAntiguas();
     return obtenerInformacionPestanas(modoForzado);
@@ -2763,7 +2780,7 @@
       return 0;
     }
   }
-  var publicandoEstado;
+  var publicandoEstado, galleryUrls;
   var init_presence = __esm({
     "src/core/presence.js"() {
       init_constants();
@@ -2772,9 +2789,11 @@
       init_download();
       init_badge();
       init_pill();
-      init_author();
-      init_tags();
+      init_gallery();
+      init_registry();
+      init_storage();
       publicandoEstado = false;
+      galleryUrls = /* @__PURE__ */ new Map();
     }
   });
 
@@ -2783,6 +2802,7 @@
 /* ════════════════════════════════════════════════════════════ */
   var require_index = __commonJS({
     "src/index.js"() {
+      init_registry();
       init_constants();
       init_dom();
       init_presence();
@@ -2806,130 +2826,56 @@
         window.addEventListener("beforeunload", eliminarPresenciaPestana);
       }
       function registrarEscuchadorOrdenesIPC() {
-        try {
-          if (typeof GM_addValueChangeListener !== "undefined") {
-            GM_addValueChangeListener(
-              CLAVES.orden,
-              async (_clave, _valorAnterior, valorNuevo, cambioRemoto) => {
-                if (!cambioRemoto || !valorNuevo || typeof valorNuevo !== "object") {
-                  return;
-                }
-                const { pesta\u00F1aDestino, nonce, forzar, tagsSeleccionados, personajesSeleccionados, estiloSeparador, tituloPersonalizado, autorPersonalizado } = valorNuevo;
-                if (pesta\u00F1aDestino !== ID_PESTANA) {
-                  return;
-                }
-                const resultado = await ejecutarOrdenDescarga(nonce, {
-                  forzar: !!forzar,
-                  tagsSeleccionados: tagsSeleccionados || [],
-                  personajesSeleccionados: personajesSeleccionados || [],
-                  estiloSeparador: estiloSeparador || (typeof GM_getValue !== "undefined" ? GM_getValue(CLAVES.estiloSeparador, "pipe") : "pipe"),
-                  tituloPersonalizado: tituloPersonalizado || null,
-                  autorPersonalizado: autorPersonalizado || null
-                });
-                try {
-                  if (typeof GM_setValue !== "undefined") {
-                    GM_setValue(CLAVES.respuesta(nonce, ID_PESTANA), resultado);
-                  }
-                } catch (e) {
-                  console.error("Error al devolver respuesta de orden:", e);
-                }
-              }
-            );
-            GM_addValueChangeListener(
-              CLAVES.pingPresencia,
-              async (_clave, _valorAnterior, valorNuevo, cambioRemoto) => {
-                if (!cambioRemoto || !valorNuevo || typeof valorNuevo !== "object") {
-                  return;
-                }
-                if (valorNuevo.solicitante !== ID_PESTANA) {
-                  await publicarEstadoPestana(true);
-                }
-              }
-            );
-            GM_addValueChangeListener(
-              CLAVES.ordenCerrarPestanas,
-              (_clave, _valorAnterior, valorNuevo, cambioRemoto) => {
-                if (!cambioRemoto || !valorNuevo || typeof valorNuevo !== "object") {
-                  return;
-                }
-                const { ids } = valorNuevo;
-                if (Array.isArray(ids) && ids.includes(ID_PESTANA)) {
-                  setTimeout(() => {
-                    try {
-                      window.close();
-                    } catch (e) {
-                      console.warn("No se pudo cerrar la pesta\xF1a autom\xE1ticamente por orden remota:", e);
-                    }
-                  }, 100);
-                }
-              }
-            );
-          } else if (typeof window !== "undefined" && window.addEventListener) {
-            window.addEventListener("storage", async (e) => {
-              if (e.key === CLAVES.orden && e.newValue) {
-                try {
-                  const valorNuevo = JSON.parse(e.newValue);
-                  if (valorNuevo && typeof valorNuevo === "object" && valorNuevo.pesta\u00F1aDestino === ID_PESTANA) {
-                    const { nonce, forzar, tagsSeleccionados, personajesSeleccionados, estiloSeparador, tituloPersonalizado, autorPersonalizado } = valorNuevo;
-                    const resultado = await ejecutarOrdenDescarga(nonce, {
-                      forzar: !!forzar,
-                      tagsSeleccionados: tagsSeleccionados || [],
-                      personajesSeleccionados: personajesSeleccionados || [],
-                      estiloSeparador: estiloSeparador || "pipe",
-                      tituloPersonalizado: tituloPersonalizado || null,
-                      autorPersonalizado: autorPersonalizado || null
-                    });
-                    if (typeof GM_setValue !== "undefined") {
-                      GM_setValue(CLAVES.respuesta(nonce, ID_PESTANA), resultado);
-                    } else {
-                      localStorage.setItem(CLAVES.respuesta(nonce, ID_PESTANA), resultado);
-                    }
-                  }
-                } catch {
-                }
-              } else if (e.key === CLAVES.pingPresencia && e.newValue) {
-                try {
-                  const valorNuevo = JSON.parse(e.newValue);
-                  if (valorNuevo && typeof valorNuevo === "object" && valorNuevo.solicitante !== ID_PESTANA) {
-                    await publicarEstadoPestana(true);
-                  }
-                } catch {
-                }
-              } else if (e.key === CLAVES.ordenCerrarPestanas && e.newValue) {
-                try {
-                  const valorNuevo = JSON.parse(e.newValue);
-                  if (valorNuevo && typeof valorNuevo === "object" && Array.isArray(valorNuevo.ids)) {
-                    if (valorNuevo.ids.includes(ID_PESTANA)) {
-                      setTimeout(() => {
-                        try {
-                          window.close();
-                        } catch (err) {
-                          console.warn("No se pudo cerrar la pesta\xF1a autom\xE1ticamente por orden storage:", err);
-                        }
-                      }, 100);
-                    }
-                  }
-                } catch {
-                }
-              }
+        const listeners = /* @__PURE__ */ new Map([
+          [CLAVES.orden, async (order) => {
+            if (order.pesta\u00F1aDestino !== ID_PESTANA) return;
+            const result = await ejecutarOrdenDescarga(order.nonce, order);
+            guardarValorGM(CLAVES.respuesta(order.nonce, ID_PESTANA), result);
+          }],
+          [CLAVES.pingPresencia, (ping) => {
+            if (ping.solicitante !== ID_PESTANA) return publicarEstadoPestana();
+          }],
+          [CLAVES.ordenCerrarPestanas, (order) => {
+            if (!Array.isArray(order.ids) || !order.ids.includes(ID_PESTANA)) return;
+            setTimeout(() => window.close(), 100);
+          }]
+        ]);
+        async function dispatch(key, value) {
+          if (!value || typeof value !== "object") return;
+          try {
+            await listeners.get(key)?.(value);
+          } catch (error) {
+            console.error("Error al procesar orden entre pesta\xF1as:", error);
+          }
+        }
+        if (typeof GM_addValueChangeListener !== "undefined") {
+          for (const key of listeners.keys()) {
+            GM_addValueChangeListener(key, (_, previous, value, remote) => {
+              if (remote) dispatch(key, value);
             });
           }
-        } catch (e) {
-          console.error("Error en escuchador de \xF3rdenes:", e);
+          return;
         }
+        window.addEventListener("storage", (event) => {
+          if (!event.newValue || !listeners.has(event.key)) return;
+          try {
+            dispatch(event.key, JSON.parse(event.newValue));
+          } catch (error) {
+            console.warn("Orden de pesta\xF1a inv\xE1lida:", error);
+          }
+        });
       }
       function iniciarScript() {
-        if (!esPaginaHitomi()) return;
+        if (!activeSite) return;
         aplicarEstilosPastilla();
         aplicarEstilosModal();
         interceptarDescargasNativas();
-        limpiarAtributosDescargaInvalidos();
         limpiarRegistrosPestanasAntiguas();
         montarPastilla();
         publicarEstadoPestana();
         registrarObservadorDOM();
         registrarEscuchadorOrdenesIPC();
-        console.info(obtenerHora(), "Hitomi Clicker iniciado con soporte para Tags \u2503 + tags y descarga nativa de autor", {
+        console.info(obtenerHora(), `${activeSite.menu.name} DL iniciado`, {
           pesta\u00F1a: ID_PESTANA,
           pagina: location.href
         });

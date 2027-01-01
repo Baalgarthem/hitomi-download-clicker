@@ -2,11 +2,12 @@
 // Interfaz Visual: Modal de Confirmación y Selección de Tags
 // ─────────────────────────────────────────────
 
+import { activeSite } from '../sites/registry.js';
 import { CONFIGURACION, ESTADO, CLAVES } from '../config/constants.js';
-import { obtenerInformacionPestanas, publicarEstadoPestana, solicitarSincronizacionGlobalPestanas, recorrerPestanasDescarga, cerrarPestanasProcesadas } from '../core/presence.js';
+import { obtenerInformacionPestanas, solicitarSincronizacionGlobalPestanas, recorrerPestanasDescarga, cerrarPestanasProcesadas } from '../core/presence.js';
 import { limpiarMemoriaProcesadas } from '../core/memory.js';
 import { resetearEstadoBotonDescarga, actualizarEstadoVisualBotonNativo } from './badge.js';
-import { obtenerOCrearAnfitrionUI, escapeHtml, inyectarEstilos, leerValorGM, guardarValorGM, eliminarValorGM } from '../utils/dom.js';
+import { renderSiteIcon, obtenerOCrearAnfitrionUI, escapeHtml, inyectarEstilos, leerValorGM, guardarValorGM } from '../utils/dom.js';
 
 import { capitalizarNombre } from '../core/author.js';
 import { limpiarNombreTag } from '../core/tags.js';
@@ -352,6 +353,30 @@ export function aplicarEstilosModal() {
       overflow-y: auto;
     }
 
+    .hitomi-seccion-opciones input[type="checkbox"] {
+      margin: 0;
+    }
+
+    #hitomi-contenedor-pills {
+      max-height: none;
+    }
+
+    .hitomi-tag-group {
+      flex-basis: 100%;
+      font-size: 12px;
+      color: #bfcfe1;
+      margin-top: 4px;
+    }
+
+    #hitomi-archive-format {
+      padding: 3px 6px;
+      border-radius: 5px;
+      background: #252e38;
+      color: #f0f6fc;
+      border: 1px solid #4f6275;
+      font: inherit;
+    }
+
     .hitomi-pill-tag {
       font-size: 11px;
       padding: 5px 10px;
@@ -519,34 +544,25 @@ export function vincularSeleccionMultipleCheckboxes(listaContenedor) {
 /**
  * Muestra el sub-modal de selección personalizada de tags para un comic específico.
  */
-export function mostrarModalSeleccionTags(pestanaId, tituloPestana, tagsDisponibles = [], tagsPreseleccionados = [], callbackGuardar, personajesDisponibles = [], personajesPreseleccionados = []) {
+export function mostrarModalSeleccionTags(tab, callbackGuardar) {
+  const { id: pestanaId, tagsDisponibles, personajesDisponibles, serie } = tab;
+  const tituloPestana = ESTADO.titulosEditadosPorPestana.get(pestanaId) || tab.titulo;
   const interfaz = obtenerOCrearAnfitrionUI(CONFIGURACION.ids.anfitrion);
   const backdropTag = document.createElement("div");
   backdropTag.className = "hitomi-tag-modal-backdrop";
 
-  const tagsSeleccionadosSet = new Set(
-    Array.isArray(tagsPreseleccionados) && tagsPreseleccionados.length > 0
-      ? tagsPreseleccionados
-      : (ESTADO.tagsSeleccionadosPorPestana.get(pestanaId) || [])
-  );
+  const tagsSeleccionadosSet = new Set(ESTADO.tagsSeleccionadosPorPestana.get(pestanaId));
+  const personajesSeleccionadosSet = new Set(ESTADO.personajesSeleccionadosPorPestana.get(pestanaId));
+  const groupByTag = new Map();
+  for (const tag of tagsDisponibles) {
+    // Pre-strategy Hitomi tabs may still publish strings or { raw, clean }.
+    const name = typeof tag === "string" ? tag : tag.clean;
+    if (name) groupByTag.set(name, tag.group || "tags");
+  }
+  const todosLosTagsDisponibles = new Set([...groupByTag.keys(), ...tagsSeleccionadosSet]);
 
-  const personajesSeleccionadosSet = new Set(
-    Array.isArray(personajesPreseleccionados) && personajesPreseleccionados.length > 0
-      ? personajesPreseleccionados
-      : (ESTADO.personajesSeleccionadosPorPestana.get(pestanaId) || [])
-  );
-
-  const todosLosTagsDisponibles = new Set();
-  (tagsDisponibles || []).forEach(t => {
-    const clean = typeof t === "object" ? t.clean : t;
-    if (clean) todosLosTagsDisponibles.add(clean);
-  });
-  tagsSeleccionadosSet.forEach(t => {
-    if (t) todosLosTagsDisponibles.add(t);
-  });
-
-  let estiloActual = leerValorGM(CLAVES.estiloSeparador, "pipe");
-  let incluirSerieActual = leerValorGM(CLAVES.incluirSerie, false);
+  const estiloActual = leerValorGM(CLAVES.estiloSeparador, "pipe");
+  const incluirSerieActual = leerValorGM(CLAVES.incluirSerie, false);
 
 
   function generarHtmlPills() {
@@ -555,19 +571,25 @@ export function mostrarModalSeleccionTags(pestanaId, tituloPestana, tagsDisponib
       return `<div class="hitomi-modal-vacio"><p>No hay etiquetas seleccionadas ni disponibles. Ingresa una abajo.</p></div>`;
     }
 
-    return listaOrdenada
-      .map(tagClean => {
-        const estaActivo = tagsSeleccionadosSet.has(tagClean);
-        return `<div class="hitomi-pill-tag ${estaActivo ? 'activa' : ''}" data-tag="${escapeHtml(tagClean)}" title="Clic para ${estaActivo ? 'desmarcar' : 'seleccionar'} la etiqueta '${escapeHtml(tagClean)}'">${escapeHtml(tagClean)}</div>`;
-      })
-      .join("");
+    const groups = [...activeSite.menu.tagGroups, { key: "custom", label: "Personalizadas" }];
+    return groups.map(({ key, label }) => {
+      const values = listaOrdenada.filter(tag => (groupByTag.get(tag) || "custom") === key);
+      if (!values.length) return "";
+      const heading = activeSite.menu.tagGroups.length > 1 || key === "custom"
+        ? `<strong class="hitomi-tag-group">${escapeHtml(label)}</strong>`
+        : "";
+      return heading + values.map(tag => {
+        const selected = tagsSeleccionadosSet.has(tag);
+        return `<div class="hitomi-pill-tag ${selected ? 'activa' : ''}" data-tag="${escapeHtml(tag)}" title="Alternar etiqueta">${escapeHtml(tag)}</div>`;
+      }).join("");
+    }).join("");
   }
 
   backdropTag.innerHTML = `
     <div class="hitomi-tag-modal-contenedor">
       <div class="hitomi-modal-header">
         <h3 class="hitomi-modal-titulo">
-          <img src="${CONFIGURACION.urlIcono}" class="hitomi-logo-img" style="width:20px;height:20px;border-radius:4px;object-fit:contain;" alt="Hitomi Logo" />
+          ${renderSiteIcon(activeSite.menu)}
           <span>🏷️ Seleccionar Tags: ${escapeHtml(tituloPestana)} <span id="hitomi-tag-badge-count" style="font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(236,72,153,0.2); color: #ec4899; border: 1px solid rgba(236,72,153,0.4); margin-left: 6px;" title="Total de etiquetas seleccionadas actualmente">(${tagsSeleccionadosSet.size} seleccionados)</span></span>
         </h3>
         <button class="hitomi-modal-cerrar" id="hitomi-tag-btn-cerrar" title="Cerrar esta ventana">✕</button>
@@ -576,9 +598,9 @@ export function mostrarModalSeleccionTags(pestanaId, tituloPestana, tagsDisponib
       <div class="hitomi-modal-body">
         <!-- SECCIÓN DE OPCIÓN DE SERIE -->
         <div class="hitomi-custom-tags-contenedor" style="margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; user-select: none;">
-          <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: #f0f6fc; cursor: pointer;" title="Incluye el nombre de la serie formateado entre corchetes japoneses 【Serie】 como sufijo al final del archivo después de las etiquetas">
+          <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: #f0f6fc; cursor: pointer;" title="Incluye ${activeSite.menu.seriesLabel} entre corchetes japoneses como sufijo al final del archivo después de las etiquetas">
             <input type="checkbox" id="hitomi-tag-check-incluir-serie" ${incluirSerieActual ? 'checked' : ''} style="width: 15px; height: 15px; accent-color: #ec4899; cursor: pointer;" />
-            <span>📺 <strong>Incluir Serie</strong> entre corchetes japoneses 【...】</span>
+            <span>📺 <strong>Incluir ${activeSite.menu.seriesLabel}</strong> 【${escapeHtml(serie || "...")}】</span>
           </label>
         </div>
 
@@ -848,6 +870,22 @@ export function mostrarModalSeleccionTags(pestanaId, tituloPestana, tagsDisponib
   });
 }
 
+/** @param {import('../sites/site-strategy.js').SiteMenu} menu */
+function renderFormatControl(menu, useCbz) {
+  if (menu.formats) {
+    const format = useCbz ? "cbz" : "zip";
+    return `<label style="font-size: 12px; color: #c9d1d9;">📦 Formato
+      <select id="hitomi-archive-format" title="Formato de descarga nativo de ${menu.name}">
+        ${menu.formats.map(value => `<option value="${value}" ${value === format ? "selected" : ""}>${value.toUpperCase()}</option>`).join("")}
+      </select>
+    </label>`;
+  }
+  return `<label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #c9d1d9; cursor: pointer;" title="Guardar con extensión .cbz">
+    <input type="checkbox" id="hitomi-check-usar-cbz" ${useCbz ? 'checked' : ''} style="accent-color: #ec4899; cursor: pointer; width: 15px; height: 15px;" />
+    <span>📦 Formato <strong>.cbz</strong></span>
+  </label>`;
+}
+
 export function mostrarPopupConfirmacion(pastilla, modoForzadoInicial = null) {
 
   let modoForzado = modoForzadoInicial !== null ? modoForzadoInicial : leerValorGM(CLAVES.modoForzado, false);
@@ -873,7 +911,7 @@ export function mostrarPopupConfirmacion(pastilla, modoForzadoInicial = null) {
     const bloquearBotonNativo = leerValorGM(CLAVES.bloquearBotonNativo, false);
 
     // Inicializar la selección por defecto solo la primera vez que se abre la ventana
-    if (!pestanasInicializadas) {
+    if (!pestanasInicializadas && totalPestanas > 0) {
       pestanasInfo.forEach(p => pestanasMarcadasSet.add(p.id));
       pestanasInicializadas = true;
     }
@@ -885,8 +923,8 @@ export function mostrarPopupConfirmacion(pastilla, modoForzadoInicial = null) {
       <div class="hitomi-modal-contenedor">
         <div class="hitomi-modal-header">
           <h3 class="hitomi-modal-titulo">
-            <img src="${CONFIGURACION.urlIcono}" class="hitomi-logo-img" style="width:20px;height:20px;border-radius:4px;object-fit:contain;" alt="Hitomi Logo" />
-            <span>📋 Pestañas Detectadas (${totalPestanas})</span>
+            ${renderSiteIcon(activeSite.menu)}
+            <span>📋 ${activeSite.menu.name} · Pestañas Detectadas (${totalPestanas})</span>
             <span class="hitomi-modal-badge-modo ${modoForzado ? 'forzado' : 'normal'}" title="${modoForzado ? 'Modo Forzado: Permite volver a descargar cómics que ya habías procesado previamente' : 'Modo Normal: Omite cómics ya procesados y solo descarga cómics nuevos'}">
               ${modoForzado ? '⚡ Modo Forzado' : '✓ Modo Normal'}
             </span>
@@ -906,7 +944,7 @@ export function mostrarPopupConfirmacion(pastilla, modoForzadoInicial = null) {
           ${
             totalPestanas === 0
               ? `<div class="hitomi-modal-vacio">
-                   <p>No se encontraron pestañas de Hitomi ${modoForzado ? 'disponibles' : 'pendientes'}.</p>
+                   <p>No se encontraron pestañas de ${activeSite.menu.name} ${modoForzado ? 'disponibles' : 'pendientes'}.</p>
                  </div>`
               : `
                  <!-- SECCIÓN DE OPCIONES Y CONFIGURACIÓN -->
@@ -915,23 +953,20 @@ export function mostrarPopupConfirmacion(pastilla, modoForzadoInicial = null) {
                      ⚙️ OPCIONES DE DESCARGA
                    </div>
                    <div style="display: flex; align-items: center; justify-content: flex-start; gap: 14px; flex-wrap: wrap; user-select: none;">
-                     <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                     <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                        <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #f0f6fc; cursor: pointer;" title="Marcar o desmarcar todos los cómics de la lista de una sola vez">
                          <input type="checkbox" id="hitomi-check-master-pestanas" ${todosMarcadosInicial ? 'checked' : ''} style="width: 15px; height: 15px; accent-color: #ec4899; cursor: pointer;" title="Marcar o desmarcar todo" />
                          <span id="hitomi-label-master-pestanas">${todosMarcadosInicial ? 'Deseleccionar Todo' : 'Seleccionar Todo'}</span>
                        </label>
 
-                       <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #c9d1d9; cursor: pointer;" title="Guardar los archivos descargados formateados con la extensión de cómic .cbz">
-                         <input type="checkbox" id="hitomi-check-usar-cbz" ${usarCbz ? 'checked' : ''} style="accent-color: #ec4899; cursor: pointer; width: 15px; height: 15px;" title="Activar/desactivar guardado con extensión .cbz" />
-                         <span>📦 Formato <strong>.cbz</strong></span>
-                       </label>
+                       ${renderFormatControl(activeSite.menu, usarCbz)}
 
                        <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #c9d1d9; cursor: pointer;" title="Cierra automáticamente cada pestaña del navegador después de iniciar su descarga">
                          <input type="checkbox" id="hitomi-check-cerrar-pestana" ${cerrarPestana ? 'checked' : ''} style="accent-color: #ec4899; cursor: pointer; width: 15px; height: 15px;" title="Activar/desactivar cierre automático de pestañas descargadas" />
                          <span>🚪 <strong>Cerrar pestañas</strong></span>
                        </label>
 
-                       <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #c9d1d9; cursor: pointer;" title="Bloquea los clics directos sobre el botón de descarga nativo (#dl-button) de Hitomi.la para prevenir descargas accidentales">
+                       <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #c9d1d9; cursor: pointer;" title="Bloquea los clics directos sobre el botón de descarga nativo de ${activeSite.host} para prevenir descargas accidentales">
                          <input type="checkbox" id="hitomi-check-bloquear-boton-nativo" ${bloquearBotonNativo ? 'checked' : ''} style="accent-color: #ec4899; cursor: pointer; width: 15px; height: 15px;" title="Activar/desactivar bloqueo de botón de descarga nativo de la página" />
                          <span>🛡️ <strong>Bloquear botón nativo</strong></span>
                        </label>
@@ -999,7 +1034,7 @@ export function mostrarPopupConfirmacion(pastilla, modoForzadoInicial = null) {
         <!-- PIE DE MODAL / SECCIÓN DE ACCIONES (BOTONES DE EJECUCIÓN) -->
         <div class="hitomi-modal-footer">
           <div class="hitomi-modal-acciones-secundarias">
-            <button class="hitomi-btn hitomi-btn-secundario" id="hitomi-btn-reescanear" title="Volver a buscar las pestañas de Hitomi abiertas en el navegador y actualizar la lista">
+            <button class="hitomi-btn hitomi-btn-secundario" id="hitomi-btn-reescanear" title="Volver a buscar las pestañas de ${activeSite.menu.name} abiertas en el navegador y actualizar la lista">
               🔄 Re-escanear
             </button>
             ${
@@ -1029,6 +1064,10 @@ export function mostrarPopupConfirmacion(pastilla, modoForzadoInicial = null) {
         </div>
       </div>
     `;
+
+    backdrop.querySelector("#hitomi-archive-format")?.addEventListener("change", event => {
+      guardarValorGM(CLAVES.usarCbz, event.target.value === "cbz");
+    });
 
     const checkCbz = backdrop.querySelector("#hitomi-check-usar-cbz");
     if (checkCbz) {
@@ -1140,15 +1179,7 @@ export function mostrarPopupConfirmacion(pastilla, modoForzadoInicial = null) {
 
         sincronizarEstadoCheckboxes();
 
-        mostrarModalSeleccionTags(
-          pId,
-          ESTADO.titulosEditadosPorPestana.get(pId) || pInfo.titulo,
-          pInfo.tagsDisponibles || [],
-          ESTADO.tagsSeleccionadosPorPestana.get(pId) || [],
-          () => renderizarContenidoModal(),
-          pInfo.personajesDisponibles || [],
-          ESTADO.personajesSeleccionadosPorPestana.get(pId) || []
-        );
+        mostrarModalSeleccionTags(pInfo, renderizarContenidoModal);
       });
     }
 
@@ -1189,6 +1220,7 @@ export function mostrarPopupConfirmacion(pastilla, modoForzadoInicial = null) {
       ESTADO.tagsSeleccionadosPorPestana.clear();
       ESTADO.personajesSeleccionadosPorPestana.clear();
       pestanasMarcadasSet.clear();
+      pestanasInicializadas = false;
       await solicitarSincronizacionGlobalPestanas(modoForzado);
       renderizarContenidoModal();
     });
@@ -1238,7 +1270,7 @@ export function mostrarPopupConfirmacion(pastilla, modoForzadoInicial = null) {
 
   // Sincronización global IPC en segundo plano al abrir el modal para refrescar títulos y estados de otras pestañas
   solicitarSincronizacionGlobalPestanas(modoForzado).then(() => {
-    if (document.getElementById(CONFIGURACION.ids.modalBackdrop)) {
+    if (backdrop.isConnected) {
       renderizarContenidoModal();
     }
   }).catch(() => {});

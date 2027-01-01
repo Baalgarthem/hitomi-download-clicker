@@ -11,3 +11,5 @@ Este documento registra de manera rigurosa los errores detectados en la herramie
 | Folio / Núm. | Nombre del Bug | Explicación y Ejemplo | Estado | Soluciones Aplicadas (Historial) |
 | :---: | :--- | :--- | :---: | :--- |
 | **#001** | _(Ejemplo) Botón no detectado_ | **Explicación:** Ejemplo. <br><br> **Ejemplo:** Ejemplo | Abierto | <ul><li>❌ Intento 1: Ejemplo.</li></ul> |
+| **#002** | Repetición de publicaciones al mostrar el distintivo | El observador de cambios de nodos puede volver a publicar la pestaña cada vez que se escribe el mismo texto en el distintivo de una galería procesada. | Pendiente de validación | Se compara el texto antes de modificarlo en `badge.js`. La prueba de redescarga comprueba el cambio de estado. |
+| **#003** | Estado anterior al cambiar de galería | Una navegación dentro de la misma pestaña puede conservar el título editado o el distintivo del contenido anterior si se reutiliza el botón. | Pendiente de validación | Se compara la URL normalizada, se descartan ediciones anteriores y se sincroniza el distintivo con la memoria. Prueba local de cambio de galería superada. |

@@ -1,4 +1,5 @@
-import { ESTADO, CLAVES } from '../config/constants.js';
+import { activeSite } from '../sites/registry.js';
+import { CLAVES } from '../config/constants.js';
 import { obtenerEstadoPaginaProcesada, guardarPaginaProcesada, paginaYaProcesada } from '../core/memory.js';
 import { obtenerElementoBotonDescarga } from '../core/download.js';
 import { publicarEstadoPestana } from '../core/presence.js';
@@ -25,13 +26,9 @@ export function marcarBotonComoProcesado(boton, esForzado = false) {
       boton.appendChild(badge);
     }
 
-    if (debeSerForzado) {
-      badge.textContent = " ✓ Re-descargado";
-      badge.style.color = "#f59e0b";
-    } else {
-      badge.textContent = " ✓ Descargado";
-      badge.style.color = "#12b886";
-    }
+    const text = debeSerForzado ? " ✓ Re-descargado" : " ✓ Descargado";
+    if (badge.textContent !== text) badge.textContent = text;
+    badge.style.color = debeSerForzado ? "#f59e0b" : "#12b886";
   } catch (e) {
     console.error("Error al aplicar estado procesado al botón:", e);
   }
@@ -64,7 +61,7 @@ export function actualizarEstadoVisualBotonNativo(boton = null) {
     let badgeBloqueado = target.querySelector(".hitomi-badge-bloqueado");
 
     if (estaBloqueadoNativo && !estaProcesado) {
-      target.setAttribute("title", "🔒 Botón nativo bloqueado por Hitomi Clicker (descargas gestionadas desde el panel)");
+      target.setAttribute("title", `🔒 Descargas de ${activeSite.menu.name} gestionadas desde el panel`);
       if (!badgeBloqueado) {
         badgeBloqueado = document.createElement("span");
         badgeBloqueado.className = "hitomi-badge-bloqueado";
@@ -83,43 +80,31 @@ export function actualizarEstadoVisualBotonNativo(boton = null) {
   }
 }
 
-export function vincularEventosBotonDescarga(boton) {
-  if (!boton) return;
+export function handleManualDownload(evento, boton) {
+  const estaBloqueadoNativo = leerValorGM(CLAVES.bloquearBotonNativo, false);
+  if (estaBloqueadoNativo) {
+    console.warn(obtenerHora(), "Clic en botón nativo evitado: El botón de descarga nativo está bloqueado por configuración.");
+    evento.preventDefault();
+    evento.stopImmediatePropagation();
+    actualizarEstadoVisualBotonNativo(boton);
+    return false;
+  }
 
-  actualizarEstadoVisualBotonNativo(boton);
+  if (paginaYaProcesada(location.href) || boton.getAttribute("data-hitomi-procesado") === "true") {
+    console.warn(obtenerHora(), "Clic evitado: La página ya ha sido descargada previamente.");
+    evento.preventDefault();
+    evento.stopImmediatePropagation();
+    const estadoLocal = obtenerEstadoPaginaProcesada(location.href);
+    marcarBotonComoProcesado(boton, estadoLocal.esForzada);
+    return false;
+  }
 
-  if (boton.dataset.hitomiListenerAttached) return;
-  boton.dataset.hitomiListenerAttached = "true";
-
-  boton.addEventListener("click", evento => {
-    if (ESTADO.permitirClicForzado) {
-      return;
-    }
-
-    const estaBloqueadoNativo = leerValorGM(CLAVES.bloquearBotonNativo, false);
-    if (estaBloqueadoNativo) {
-      console.warn(obtenerHora(), "Clic en botón nativo evitado: El botón de descarga nativo está bloqueado por configuración.");
-      evento.preventDefault();
-      evento.stopImmediatePropagation();
-      actualizarEstadoVisualBotonNativo(boton);
-      return false;
-    }
-
-    if (paginaYaProcesada(location.href) || boton.getAttribute("data-hitomi-procesado") === "true") {
-      console.warn(obtenerHora(), "Clic evitado: La página ya ha sido descargada previamente.");
-      evento.preventDefault();
-      evento.stopImmediatePropagation();
-      const estadoLocal = obtenerEstadoPaginaProcesada(location.href);
-      marcarBotonComoProcesado(boton, estadoLocal.esForzada);
-      return false;
-    }
-
-    try {
-      guardarPaginaProcesada(location.href, false);
-      marcarBotonComoProcesado(boton, false);
-      publicarEstadoPestana();
-    } catch (e) {
-      console.error("Error al registrar clic en botón:", e);
-    }
-  }, true);
+  try {
+    guardarPaginaProcesada(location.href, false);
+    marcarBotonComoProcesado(boton, false);
+    publicarEstadoPestana();
+  } catch (e) {
+    console.error("Error al registrar clic en botón:", e);
+  }
+  return true;
 }

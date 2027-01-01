@@ -8,22 +8,24 @@ Para comprender en detalle las guías pedagógicas del sistema:
 
 ---
 
-- **`esElementoBotonDescarga(elemento)`**: Determina si un elemento DOM es un botón/enlace de descarga real, excluyendo explícitamente enlaces de lectores (`/reader/`), miniaturas (`.thumbnail-container`) y navegación general del sitio.
-- **`limpiarAtributosDescargaInvalidos()`**: Elimina proactivamente cualquier atributo `download` asignado erróneamente a enlaces de lector o miniaturas en el DOM.
-- **`obtenerElementoBotonDescarga()`**: Busca dinámicamente el botón de descarga principal `#dl-button` o botones alternativos por selectores e inspección de texto/atributos.
-- **`buscarBotonDescarga(opciones)`**: Ejecuta una búsqueda reintentada con pausa asíncrona hasta encontrar el botón de descarga.
-- **`generarNombreFinalConExtension(referenciaUrl)`**: Resuelve el nombre final completo del archivo con la extensión correspondiente (`.cbz` si la casilla está activa o la extensión del enlace/`.zip`).
-- **`interceptarDescargasNativas()`**: Registra la estrategia de **interceptación multinivel en 8 capas** (fase de captura de clics, prototype `click`, descriptor `download`, `setAttribute`, descriptor `href`, `URL.createObjectURL`, `fetch` y `XMLHttpRequest.prototype.open`).
-- **`confirmarYEjecutarClic(boton, ...)`**: Aplica los 3 componentes del nombre (`「Autor/Grupo」 Título ┃ tags`), ajusta `document.title` sin extensiones para evitar compresión anidada, asigna el atributo `download` y dispara el clic real.
-- **`ejecutarOrdenDescarga(identificadorOrden, opciones)`**: Maneja la orden de descarga por pestaña guardando en `ESTADO` los parámetros recibidos por IPC y registrando el resultado en memoria.
+## Estrategias y metadatos
 
+- `resolveSite(url, strategies)` elige una implementación de `SiteStrategy` para el dominio exacto.
+- `readMetadata(doc)` devuelve listas por categoría. `readTitle(doc, author)` elige el título según el sitio.
+- `readGallery(site, doc)` combina la autoría, el título, las etiquetas agrupadas, la serie o parodias y los personajes para la interfaz y la descarga.
+- `findDownloadButton(doc, isVisible)` localiza el control de la galería. `resolveAction(trigger, format, isVisible)` devuelve el elemento que inicia la descarga.
+- `getManualAction(element)` identifica una selección manual. `isDownload(element, isProgrammatic, reference)` decide qué enlaces admiten el nombre generado.
 
----
+## Descarga y comunicación
+
+- `buscarBotonDescarga(opciones)` busca el control de la estrategia con reintentos y actualiza sus insignias.
+- `generarNombreFinalConExtension(referenciaUrl)` aplica el formato de la orden, de la selección manual o de las preferencias.
+- `interceptarDescargasNativas()` observa clics y adapta el nombre en enlaces, asignaciones de `download` y URLs de objetos.
+- `ejecutarOrdenDescarga(identificadorOrden, opciones)` comprueba dominio, página, formato y memoria antes de disparar la acción. Una opción ausente deja la ficha pendiente.
+- `recorrerPestanasDescarga` envía la misma estructura para la pestaña actual y las remotas. Las claves de presencia, respuesta y cierre pertenecen al sitio activo.
 
 ## 🏷️ Módulo: `src/core/tags.js`
 - **`limpiarNombreTag(rawTag)`**: Remueve símbolos de género (`♀`, `♂`) y prefijos de categoría (`female:`, `male:`, `group:`, etc.).
-- **`limpiarTituloBase(rawTitle, autorNombre)`**: Limpia el título eliminando sufijos del sitio web (`| Hitomi.la`), comillas japonesas previas y frases `by <autor>`.
-- **`extraerTagsPagina()`**: Escanea el DOM y extrae todas las etiquetas presentes en `<ul id="tags">`.
 - **`formatearCadenaTags(tagsSeleccionados, estiloId)`**: Aplica el estilo de separador elegido (`pipe` `┃`, `angle` `⟨⟩`, `square` `[]`, `paren` `()`).
 - **`obtenerNombreFinalCompleto(opciones)`**: Construye los 3 componentes (`「Autor/Grupo」 Título ┃ tags`) y aplica `sanearNombreArchivoFileSystem()`.
 
@@ -31,9 +33,7 @@ Para comprender en detalle las guías pedagógicas del sistema:
 
 ## ✍️ Módulo: `src/core/author.js`
 - **`capitalizarNombre(texto)`**: Capitaliza adecuadamente la primera letra de cada palabra (`shinama` -> `Shinama`).
-- **`extraerNombreAutor()`**: Extrae el nombre del artista/autor desde los selectores del DOM.
-- **`extraerNombreGrupo()`**: Extrae el nombre del grupo/círculo publicador desde `<td id="groups">`.
-- **`obtenerAutorOEstadoInicial()`**: Obtiene el autor primario o aplica fallback automático al grupo publicador. Si ambos son `N/A`, retorna `"Unknown"`.
+- **`obtenerAutorOEstadoInicial(artists, groups)`**: Obtiene el autor primario o aplica fallback automático al grupo publicador. Si ambos son `N/A`, retorna `"Unknown"`.
 - **`formatearNombreAutor(autor)`**: Envuelve el autor entre comillas japonesas `「xxxx」` o `「Unknown」` si es `N/A`.
 
 ---
@@ -46,6 +46,3 @@ Para comprender en detalle las guías pedagógicas del sistema:
 - **`leerValorGM(clave, valorDefecto)`**: Lee valores del almacenamiento de Tampermonkey/Violentmonkey con fallback automático a `localStorage`.
 - **`guardarValorGM(clave, valor)`**: Guarda valores en el almacenamiento de Tampermonkey/Violentmonkey con fallback automático a `localStorage`.
 - **`eliminarValorGM(clave)`**: Elimina valores del almacenamiento de Tampermonkey/Violentmonkey con fallback automático a `localStorage`.
-
-
-

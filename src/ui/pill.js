@@ -3,7 +3,8 @@
 // ─────────────────────────────────────────────
 
 import { CONFIGURACION, ESTADO } from '../config/constants.js';
-import { esPaginaHitomi, obtenerOCrearAnfitrionUI, inyectarEstilos } from '../utils/dom.js';
+import { activeSite } from '../sites/registry.js';
+import { renderSiteIcon, escapeHtml, obtenerOCrearAnfitrionUI, inyectarEstilos } from '../utils/dom.js';
 import { limpiarMemoriaProcesadas } from '../core/memory.js';
 import { resetearEstadoBotonDescarga } from './badge.js';
 import { publicarEstadoPestana } from '../core/presence.js';
@@ -47,6 +48,15 @@ export function aplicarEstilosPastilla() {
       vertical-align: middle;
     }
 
+    .hitomi-logo-letter {
+      display: inline-grid;
+      place-items: center;
+      background: #c92454;
+      color: white;
+      font: italic 800 15px/1 system-ui, sans-serif;
+      flex-shrink: 0;
+    }
+
     .hitomi-punto {
       width: 8px;
       height: 8px;
@@ -76,6 +86,14 @@ export function aplicarEstilosPastilla() {
   `);
 }
 
+function renderPill(message = `${activeSite.menu.name} DL`) {
+  return `
+    ${renderSiteIcon(activeSite.menu)}
+    <span class="hitomi-punto"></span>
+    <strong>${escapeHtml(message)}</strong>
+  `;
+}
+
 let timerMostrarEstado = null;
 
 export function mostrarEstado(elemento, mensaje, tipo) {
@@ -86,41 +104,27 @@ export function mostrarEstado(elemento, mensaje, tipo) {
     timerMostrarEstado = null;
   }
 
-  const textoBase = `
-    <img src="${CONFIGURACION.urlIcono}" class="hitomi-logo-img" alt="Hitomi Logo" />
-    <span class="hitomi-punto"></span>
-    <strong>Hitomi DL</strong>
-  `;
-
-  elemento.innerHTML = `
-    <img src="${CONFIGURACION.urlIcono}" class="hitomi-logo-img" alt="Hitomi Logo" />
-    <span class="hitomi-punto"></span>
-    <strong>${mensaje}</strong>
-  `;
+  elemento.innerHTML = renderPill(mensaje);
 
   elemento.classList.remove("hitomi-ok", "hitomi-error");
   elemento.classList.add(tipo === "correcto" ? "hitomi-ok" : "hitomi-error");
 
   timerMostrarEstado = setTimeout(() => {
-    elemento.innerHTML = textoBase;
+    elemento.innerHTML = renderPill();
     elemento.classList.remove("hitomi-ok", "hitomi-error");
     timerMostrarEstado = null;
   }, 1500);
 }
 
 export function montarPastilla() {
-  if (ESTADO.botonPastilla || !esPaginaHitomi()) return;
+  if (ESTADO.botonPastilla || !activeSite) return;
 
   const interfaz = obtenerOCrearAnfitrionUI(CONFIGURACION.ids.anfitrion);
   const pastilla = document.createElement("div");
 
   pastilla.id = CONFIGURACION.ids.pastilla;
-  pastilla.innerHTML = `
-    <img src="${CONFIGURACION.urlIcono}" class="hitomi-logo-img" alt="Hitomi Logo" />
-    <span class="hitomi-punto"></span>
-    <strong>Hitomi DL</strong>
-  `;
-  pastilla.title = "⚡ Hitomi Download Manager\n- Clic normal: Abrir panel de descargas de pestañas abiertas\n- Shift + Clic: Limpiar memoria de páginas procesadas";
+  pastilla.innerHTML = renderPill();
+  pastilla.title = `⚡ ${activeSite.menu.name} Download Manager\n- Clic normal: Abrir panel de descargas de pestañas abiertas\n- Shift + Clic: Limpiar memoria de páginas procesadas`;
 
   pastilla.addEventListener("click", evento => {
     if (evento.shiftKey) {

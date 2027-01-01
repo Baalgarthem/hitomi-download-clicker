@@ -2,8 +2,6 @@
 // Extracción de Autor y Formateo en Comillas Japonesas 「xxxx」
 // ─────────────────────────────────────────────
 
-import { CONFIGURACION } from '../config/constants.js';
-
 /**
  * Capitaliza adecuadamente la primera letra de cada palabra de un texto.
  * Ejemplo: "nodo" -> "Nodo", "john doe" -> "John Doe"
@@ -19,114 +17,12 @@ export function capitalizarNombre(texto = "") {
     .join(" ");
 }
 
-/**
- * Extrae el nombre del autor o artistas presentes en la página actual de Hitomi.
- * Inspecciona elementos como <h2 id="artists">, listas de comas y fallbacks.
- * @returns {string} El nombre del autor extraído o cadena vacía si no se encuentra.
- */
-export function extraerNombreAutor() {
-  try {
-    for (const selector of CONFIGURACION.selectoresArtista) {
-      const elementos = document.querySelectorAll(selector);
-      if (elementos && elementos.length > 0) {
-        const nombres = [];
-        elementos.forEach(el => {
-          const texto = (el.textContent || "").trim();
-          if (texto && !nombres.includes(texto)) {
-            nombres.push(texto);
-          }
-        });
-        if (nombres.length > 0) {
-          return nombres.join(", ");
-        }
-      }
-    }
-
-    // Fallback: Buscar en la tabla de información de la galería
-    const celdas = document.querySelectorAll("td, th, .gallery-info tr");
-    for (let i = 0; i < celdas.length; i++) {
-      const contenido = (celdas[i].textContent || "").toLowerCase();
-      if (contenido.includes("artist") || contenido.includes("artista")) {
-        const enlace = celdas[i].parentElement ? celdas[i].parentElement.querySelector("a") : null;
-        if (enlace && enlace.textContent.trim()) {
-          return enlace.textContent.trim();
-        }
-      }
-    }
-  } catch (e) {
-    console.error("Error al extraer nombre del autor:", e);
+/** Prefer artists, then the publishing group, skipping placeholder names. */
+export function obtenerAutorOEstadoInicial(artists = [], groups = []) {
+  for (const credits of [artists, groups]) {
+    const names = credits.filter(name => name && !/^(n\/?a|none|unknown)$/i.test(name.trim()));
+    if (names.length) return capitalizarNombre(names.join(", "));
   }
-  return "";
-}
-
-/**
- * Extrae el nombre del grupo/círculo publicador presente en la página actual de Hitomi.
- * Inspecciona elementos como <td id="groups">, listas de comas y enlaces /group/.
- * @returns {string} El nombre del grupo extraído o cadena vacía si no se encuentra.
- */
-export function extraerNombreGrupo() {
-  try {
-    for (const selector of CONFIGURACION.selectoresGrupo) {
-      const elementos = document.querySelectorAll(selector);
-      if (elementos && elementos.length > 0) {
-        const nombres = [];
-        elementos.forEach(el => {
-          const texto = (el.textContent || "").trim();
-          if (texto && !nombres.includes(texto)) {
-            nombres.push(texto);
-          }
-        });
-        if (nombres.length > 0) {
-          return nombres.join(", ");
-        }
-      }
-    }
-
-    // Fallback: Buscar en la tabla de información de la galería por 'group' o 'grupo'
-    const celdas = document.querySelectorAll("td, th, .gallery-info tr");
-    for (let i = 0; i < celdas.length; i++) {
-      const contenido = (celdas[i].textContent || "").toLowerCase();
-      if (contenido.includes("group") || contenido.includes("grupo")) {
-        const enlace = celdas[i].parentElement ? celdas[i].parentElement.querySelector("a") : null;
-        if (enlace && enlace.textContent.trim()) {
-          return enlace.textContent.trim();
-        }
-      }
-    }
-  } catch (e) {
-    console.error("Error al extraer nombre del grupo:", e);
-  }
-  return "";
-}
-
-/**
- * Obtiene el autor primario o aplica fallback automático al grupo publicador si el autor es N/A.
- * Si tanto el autor como el grupo son N/A o no existen, retorna "N/A".
- * @returns {string} Nombre del autor, del grupo o "N/A".
- */
-export function obtenerAutorOEstadoInicial() {
-  const autor = extraerNombreAutor();
-  const esAutorInvalido =
-    !autor ||
-    /^n\/?a$/i.test(autor.trim()) ||
-    /^none$/i.test(autor.trim()) ||
-    /^unknown$/i.test(autor.trim());
-
-  if (!esAutorInvalido) {
-    return capitalizarNombre(autor);
-  }
-
-  const grupo = extraerNombreGrupo();
-  const esGrupoInvalido =
-    !grupo ||
-    /^n\/?a$/i.test(grupo.trim()) ||
-    /^none$/i.test(grupo.trim()) ||
-    /^unknown$/i.test(grupo.trim());
-
-  if (!esGrupoInvalido) {
-    return capitalizarNombre(grupo);
-  }
-
   return "Unknown";
 }
 
