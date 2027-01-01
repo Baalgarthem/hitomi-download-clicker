@@ -9,6 +9,7 @@ const fields = new Map([
 const triggerSelector = 'button#download[aria-haspopup="menu"]';
 const itemSelector = 'button.download-menu-item[role="menuitem"]';
 const formats = ["zip", "cbz"];
+const headingSelector = "#info h1.title, #info h1, #info-block h1, h1.title";
 
 function isGallery(doc) {
   return /^\/g\/\d+\/?$/.test(doc.location.pathname);
@@ -68,10 +69,25 @@ export class NHentaiStrategy extends SiteStrategy {
     return Object.fromEntries(Object.entries(values).map(([key, names]) => [key, [...names]]));
   }
 
+  readFallbackAuthor(doc) {
+    const before = doc.querySelector(headingSelector)?.querySelector(".before")?.textContent;
+    // A convention code can precede the final [Artist] or [Group (Artist)] credit.
+    const credit = before?.match(/\[([^\[\]]+)\]\s*$/u)?.[1].trim();
+    if (!credit) return "";
+    const artist = credit.match(/^[^()]+\(([^()]+)\)$/u)?.[1];
+    if (artist) return artist.trim();
+    return /[()]/u.test(credit) ? "" : credit;
+  }
+
   readTitle(doc) {
-    const heading = doc.querySelector("#info h1.title, #info h1, #info-block h1, h1.title");
-    const title = heading?.querySelector(".pretty")?.textContent.trim() ||
-      heading?.textContent.trim() || doc.title;
+    const heading = doc.querySelector(headingSelector);
+    const pretty = heading?.querySelector(".pretty")?.textContent.trim();
+    if (pretty) return pretty.replace(/\s+/g, " ");
+
+    // A plain heading may still have credit and translation spans.
+    const plain = heading?.cloneNode(true);
+    plain?.querySelectorAll(".before, .after").forEach(node => node.remove());
+    const title = plain?.textContent ?? doc.title;
     return title.replace(/\s*[\-|–—┃]\s*nhentai(?:\.net)?\b.*$/i, "").replace(/\s+/g, " ").trim();
   }
 

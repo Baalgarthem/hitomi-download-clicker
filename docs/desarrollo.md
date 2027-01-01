@@ -2,6 +2,15 @@
 
 Este documento registra los cambios introducidos en el código, documentando la justificación de las decisiones y cómo los módulos interactúan entre sí. Siguiendo las directrices del archivo `AGENTS.md`, cada vez que se modifique o añada un módulo, se debe registrar aquí.
 
+## Cambios pendientes de versión
+
+### Resolución de autor y título en nhentai
+- `src/core/gallery.js` consulta `readFallbackAuthor` solo cuando artista y grupo devuelven `Unknown`. El resultado pasa por el mismo formateador de autor para el panel y el archivo.
+- `src/sites/site-strategy.js` ofrece una implementación vacía para los sitios sin créditos adicionales. `src/sites/nhentai.js` reconoce `[Autor]` y `[Grupo (Autor)]` en `.before`. El título procede de `.pretty`. Si falta este elemento, se excluyen `.before` y `.after` de una copia del encabezado.
+
+### Pruebas de integración
+- `src/tests/sites.test.cjs` cubre el prefijo simple y compuesto, la prioridad de los créditos existentes, la falta de datos, la edición manual y la exclusión de los traductores en el nombre descargado.
+
 ## Versión 2.13.1 (Formato Pipe en Hitomi y nhentai)
 
 ### Formato Pipe y menú de etiquetas

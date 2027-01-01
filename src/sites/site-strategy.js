@@ -34,6 +34,11 @@ export class SiteStrategy {
     throw new Error("Implement readMetadata");
   }
 
+  /** Consulted only if both the artist and group credits are missing or invalid. */
+  readFallbackAuthor(doc) {
+    return "";
+  }
+
   readTitle(doc, author) {
     throw new Error("Implement readTitle");
   }

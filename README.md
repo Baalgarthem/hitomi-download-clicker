@@ -22,8 +22,8 @@ Cada archivo descargado se nombra automáticamente siguiendo una estructura limp
 
 $$\text{「Autor / Círculo」 } + \text{ Título del Cómic } + \text{ Tags Concatenados}$$
 
-- **Prefijo Autor / Círculo (`「Autor」`)**: Extrae el nombre del artista. Si el autor figura como `N/A`, el script **detecta automáticamente el nombre del grupo publicador** (`td#groups`). Si ni el autor ni el grupo están disponibles, asigna `「Unknown」` para evitar errores de archivo en Windows.
-- **Cuerpo Principal (Título)**: Elimina marcas de agua del sitio web (`Hitomi.la`, `Read online at...`) y redundancias (`by autor`) para dejar el título 100% limpio.
+- **Autor o círculo.** El script busca primero al artista y luego al grupo. En nhentai, si el resultado sigue siendo `Unknown`, consulta el prefijo del título. Tanto `[Autor]` como `[Grupo (Autor)]` producen `「Autor」`. Si faltan créditos válidos, se conserva `「Unknown」`.
+- **Título.** En nhentai se usa el texto de `.pretty` y se omiten los idiomas y los traductores de `.after`. En Hitomi se eliminan las marcas del sitio y la autoría redundante.
 - **Sufijo (Tags Concatenados)**: Te permite elegir qué etiquetas añadir al final del nombre con delimitadores configurables (`┃ Pipe`, `⟨⟩ Angular`, `[] Corchete`, `() Paréntesis`).
 
 ---

@@ -64,6 +64,10 @@
         readMetadata(doc) {
           throw new Error("Implement readMetadata");
         }
+        /** Consulted only if both the artist and group credits are missing or invalid. */
+        readFallbackAuthor(doc) {
+          return "";
+        }
         readTitle(doc, author) {
           throw new Error("Implement readTitle");
         }
@@ -284,7 +288,7 @@
     copy.querySelectorAll(".count").forEach((node) => node.remove());
     return copy.textContent.trim().replace(/\s+/g, " ");
   }
-  var fields, triggerSelector, itemSelector, formats, NHentaiStrategy;
+  var fields, triggerSelector, itemSelector, formats, headingSelector, NHentaiStrategy;
   var init_nhentai = __esm({
     "src/sites/nhentai.js"() {
       init_site_strategy();
@@ -300,6 +304,7 @@
       triggerSelector = 'button#download[aria-haspopup="menu"]';
       itemSelector = 'button.download-menu-item[role="menuitem"]';
       formats = ["zip", "cbz"];
+      headingSelector = "#info h1.title, #info h1, #info-block h1, h1.title";
       NHentaiStrategy = class extends SiteStrategy {
         constructor() {
           super("nhentai", "nhentai.net", {
@@ -326,9 +331,21 @@
           }
           return Object.fromEntries(Object.entries(values).map(([key, names]) => [key, [...names]]));
         }
+        readFallbackAuthor(doc) {
+          const before = doc.querySelector(headingSelector)?.querySelector(".before")?.textContent;
+          const credit = before?.match(/\[([^\[\]]+)\]\s*$/u)?.[1].trim();
+          if (!credit) return "";
+          const artist = credit.match(/^[^()]+\(([^()]+)\)$/u)?.[1];
+          if (artist) return artist.trim();
+          return /[()]/u.test(credit) ? "" : credit;
+        }
         readTitle(doc) {
-          const heading = doc.querySelector("#info h1.title, #info h1, #info-block h1, h1.title");
-          const title = heading?.querySelector(".pretty")?.textContent.trim() || heading?.textContent.trim() || doc.title;
+          const heading = doc.querySelector(headingSelector);
+          const pretty = heading?.querySelector(".pretty")?.textContent.trim();
+          if (pretty) return pretty.replace(/\s+/g, " ");
+          const plain = heading?.cloneNode(true);
+          plain?.querySelectorAll(".before, .after").forEach((node) => node.remove());
+          const title = plain?.textContent ?? doc.title;
           return title.replace(/\s*[\-|–—┃]\s*nhentai(?:\.net)?\b.*$/i, "").replace(/\s+/g, " ").trim();
         }
         findDownloadButton(doc, isVisible) {
@@ -990,7 +1007,10 @@
 /* ════════════════════════════════════════════════════════════ */
   function readGallery(site, doc) {
     const metadata = site.readMetadata(doc);
-    const autor = obtenerAutorOEstadoInicial(metadata.artists, metadata.groups);
+    let autor = obtenerAutorOEstadoInicial(metadata.artists, metadata.groups);
+    if (autor === "Unknown") {
+      autor = obtenerAutorOEstadoInicial([site.readFallbackAuthor(doc)]);
+    }
     const titulo = site.readTitle(doc, autor);
     const serie = metadata.series.map(capitalizarSerie).filter(Boolean).join(", ");
     const personajesDisponibles = [...new Set(metadata.characters.map(capitalizarPersonaje).filter(Boolean))];

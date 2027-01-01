@@ -12,6 +12,7 @@ Para comprender en detalle las guías pedagógicas del sistema:
 
 - `resolveSite(url, strategies)` elige una implementación de `SiteStrategy` para el dominio exacto.
 - `readMetadata(doc)` devuelve listas por categoría. `readTitle(doc, author)` elige el título según el sitio.
+- `readFallbackAuthor(doc)` se consulta únicamente si los metadatos de artista y grupo dejan el autor en `Unknown`. En nhentai lee el último crédito entre corchetes de `.before` y prioriza el autor entre paréntesis. Hitomi conserva su comportamiento.
 - `readGallery(site, doc)` combina la autoría, el título, las etiquetas agrupadas, la serie o parodias y los personajes para la interfaz y la descarga.
 - `findDownloadButton(doc, isVisible)` localiza el control de la galería. `resolveAction(trigger, format, isVisible)` devuelve el elemento que inicia la descarga.
 - `getManualAction(element)` identifica una selección manual. `isDownload(element, isProgrammatic, reference)` decide qué enlaces admiten el nombre generado.
