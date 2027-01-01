@@ -108,13 +108,18 @@ test("nhentai groups metadata and clicks the requested native CBZ item", async (
   await page.fill(".hitomi-input-titulo-item", "Atlas 3");
   await page.click(".hitomi-btn-abrir-tags");
   assert.deepEqual(await page.locator("[data-tag]").allTextContents(), ["sky blue", "comic", "english", "studio"]);
+  assert.equal(await page.getAttribute('[data-estilo="pipe"]', "title"), "┃ TAGS：tag1 tag2 tag3 ┃");
   await page.click('[data-tag="sky blue"]');
+  await page.click('[data-tag="comic"]');
+  await page.click('[data-tag="english"]');
+  assert.deepEqual(await page.locator("[data-personaje]").allTextContents(), ["Alex"]);
   await page.click('[data-personaje="Alex"]');
+  assert.match(await page.innerText("#hitomi-personajes-count-badge"), /1 de 1/);
   await page.check("#hitomi-tag-check-incluir-serie");
   await page.click("#hitomi-tag-btn-guardar");
   const download = page.waitForEvent("download");
   await page.click(confirm);
-  assert.equal((await download).suggestedFilename(), "「Studio」 Atlas 3 ┃ sky blue 【Space Opera】 【Alex】.cbz");
+  assert.equal((await download).suggestedFilename(), "「Studio」 Atlas 3 ┃ TAGS：sky blue comic english ┃ 【Space Opera】 【Alex】.cbz");
   assert.deepEqual(await page.evaluate(() => actions), ["open", "CBZ"]);
   assert.equal(await page.locator("#download .hitomi-badge-procesado").count(), 1);
 });
@@ -156,11 +161,12 @@ test("Hitomi retains the direct click, old settings and title cleanup", async ()
   assert.equal(await page.inputValue(".hitomi-input-titulo-item"), "Atlas");
   assert(await page.isChecked("#hitomi-check-usar-cbz"));
   await page.click(".hitomi-btn-abrir-tags");
+  assert.match(await page.innerText('[data-estilo="pipe"]'), /┃ TAGS：tag1 tag2 tag3 ┃/);
   await page.click('[data-tag="blue"]');
   await page.click("#hitomi-tag-btn-guardar");
   await page.click(confirm);
   await page.waitForSelector(".hitomi-badge-procesado");
-  assert.equal(await page.evaluate(() => window.clicked), "「Studio」 Atlas ┃ blue.cbz");
+  assert.equal(await page.evaluate(() => window.clicked), "「Studio」 Atlas ┃ TAGS：blue ┃.cbz");
   assert.equal(await page.getAttribute("a", "download"), null);
 });
 
@@ -253,4 +259,19 @@ test("GM orders are isolated by site and cannot select Torrent", async () => {
   assert.deepEqual(await remote.evaluate(() => Object.keys(listeners).filter(k => !k.startsWith("nhentai_"))), []);
   assert.deepEqual(await remote.evaluate(() => actions), []);
   assert.equal(await remote.evaluate(() => localStorage["nhentai_respuesta_test_" + sessionStorage.nhentai_clicker_identidad_pestana]), "formato_invalido");
+});
+
+test("Pipe retains its closing bar at the filename limit", async () => {
+  const page = await openPage(nhentai, gallery, setupMenu);
+  await openPanel(page);
+  await page.fill(".hitomi-input-titulo-item", "A".repeat(185));
+  await page.click(".hitomi-btn-abrir-tags");
+  await page.click('[data-tag="comic"]');
+  await page.click('[data-tag="english"]');
+  await page.click("#hitomi-tag-btn-guardar");
+  const download = page.waitForEvent("download");
+  await page.click(confirm);
+  const filename = (await download).suggestedFilename();
+  assert.match(filename, / ┃ TAGS：comic ┃\.zip$/);
+  assert.ok(filename.length <= 200 + ".zip".length);
 });

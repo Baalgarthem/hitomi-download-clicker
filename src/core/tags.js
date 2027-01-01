@@ -3,7 +3,7 @@
 // ─────────────────────────────────────────────
 
 import { ESTILOS_SEPARADOR, CLAVES } from '../config/constants.js';
-import { sanearNombreArchivoFileSystem, leerValorGM } from '../utils/dom.js';
+import { MAX_FILENAME_LENGTH, sanearNombreArchivoFileSystem, leerValorGM } from '../utils/dom.js';
 import { formatearNombreAutor } from './author.js';
 
 
@@ -44,7 +44,7 @@ export function capitalizarSerie(str = "") {
 /**
  * Formatea un arreglo de tags seleccionados aplicando el estilo de separador / envolvente elegido.
  * Estilos:
- *  - 'pipe'   -> " ┃ tag1 tag2"
+ *  - 'pipe'   -> " ┃ TAGS：tag1 tag2 ┃"
  *  - 'angle'  -> " ⟨tag1 tag2⟩"
  *  - 'square' -> " [tag1 tag2]"
  *  - 'paren'  -> " (tag1 tag2)"
@@ -69,12 +69,32 @@ export function formatearCadenaTags(tagsSeleccionados = [], estiloId = null) {
   return `${configEstilo.prefijo}${tagsValidos.join(" ")}${configEstilo.sufijo}`;
 }
 
+// Keep both delimiters when the filename limit would cut through the Pipe section.
+function joinTitleAndTags(title, section) {
+  const { prefijo, sufijo } = ESTILOS_SEPARADOR.pipe;
+  if (!section.startsWith(prefijo)) return title + section;
+  const combined = sanearNombreArchivoFileSystem(title + section);
+  if (combined.endsWith(sufijo)) return combined;
+
+  const base = sanearNombreArchivoFileSystem(title);
+  const tags = sanearNombreArchivoFileSystem(section.slice(prefijo.length, -sufijo.length));
+  if (!tags) return base;
+
+  const capacity = MAX_FILENAME_LENGTH - prefijo.length - sufijo.length;
+  const firstWordLength = tags.split(" ", 1)[0].length;
+  const visibleTitle = base.slice(0, Math.max(1, capacity - firstWordLength)).trimEnd();
+  const room = capacity - visibleTitle.length;
+  const boundary = tags.length > room ? tags.lastIndexOf(" ", room) : tags.length;
+  const visibleTags = tags.slice(0, boundary > 0 ? boundary : room);
+  return visibleTitle + prefijo + visibleTags + sufijo;
+}
+
 /**
  * Genera el título/nombre final completo combinando autor, título base limpio, tags y sufijo de serie.
  * Formatos de salida:
  *  - Sin tags ni serie: 「Nodo」 Good Teachers 4
- *  - Con tags: 「Nodo」 Good Teachers 4 ┃ girls blonde schoolgirl
- *  - Con tags y serie: 「Nodo」 Good Teachers 4 ┃ girls blonde 【Gundam Wing】
+ *  - Con tags: 「Nodo」 Good Teachers 4 ┃ TAGS：tag1 tag2 tag3 ┃
+ *  - Con tags y serie: 「Nodo」 Good Teachers 4 ┃ TAGS：tag1 tag2 ┃ 【Gundam Wing】
  * @param {Object} opciones - Parámetros de formateo.
  * @param {string} opciones.tituloOriginal - Título de la estrategia o edición manual.
  * @param {string} opciones.autor - Nombre del autor.
@@ -99,7 +119,7 @@ export function obtenerNombreFinalCompleto(opciones = {}) {
   const autorFormateado = formatearNombreAutor(autor);
   const tituloLimpio = tituloOriginal.trim();
 
-  // Elemento 3: Tags con su respectivo separador/envolvente (ej. ┃ tags / ⟨tags⟩)
+  // Elemento 3: Tags con su respectivo separador/envolvente (ej. ┃ TAGS：tags ┃ / ⟨tags⟩)
   const seccionTags = formatearCadenaTags(tagsSeleccionados, estiloSeparador);
 
   // Elemento 4 (Sufijo Serie): Serie con corchetes japoneses 【Serie】 al final del nombre si la opción está activa
@@ -116,19 +136,9 @@ export function obtenerNombreFinalCompleto(opciones = {}) {
   // Elemento 5 (Sufijo Personajes): Personajes seleccionados entre corchetes japoneses 【Personaje1 Personaje2】 siempre después de la serie
   const seccionPersonajes = formatearCadenaPersonajes(personajesSeleccionados);
 
-  // Construcción desacoplada de los elementos y saneamiento estricto para FileSystem
-  let nombreFinal = `${autorFormateado} ${tituloLimpio}`.trim();
-  if (seccionTags) {
-    nombreFinal = `${nombreFinal}${seccionTags}`;
-  }
-  if (seccionSerie) {
-    nombreFinal = `${nombreFinal}${seccionSerie}`;
-  }
-  if (seccionPersonajes) {
-    nombreFinal = `${nombreFinal}${seccionPersonajes}`;
-  }
-
-  return sanearNombreArchivoFileSystem(nombreFinal);
+  const base = `${autorFormateado} ${tituloLimpio}`.trim();
+  const taggedTitle = joinTitleAndTags(base, seccionTags);
+  return sanearNombreArchivoFileSystem(taggedTitle + seccionSerie + seccionPersonajes);
 }
 
 /**

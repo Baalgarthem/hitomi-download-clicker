@@ -100,6 +100,8 @@ export function inyectarEstilos(css = "") {
   }
 }
 
+export const MAX_FILENAME_LENGTH = 200;
+
 /**
  * Sanea un nombre de archivo para garantizar total compatibilidad con todos los sistemas de archivos
  * (Linux ext4/btrfs, Windows NTFS/FAT32, macOS APFS) y gestores de descargas en Chromium y Firefox.
@@ -132,8 +134,8 @@ export function sanearNombreArchivoFileSystem(nombre = "") {
   saneado = saneado.replace(/[\.\s]+$/, "");
 
   // 7. Limitar longitud máxima razonable (200 caracteres)
-  if (saneado.length > 200) {
-    saneado = saneado.slice(0, 200).trim();
+  if (saneado.length > MAX_FILENAME_LENGTH) {
+    saneado = saneado.slice(0, MAX_FILENAME_LENGTH).trim();
   }
 
   return saneado;

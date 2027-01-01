@@ -2,6 +2,16 @@
 
 Este documento registra los cambios introducidos en el código, documentando la justificación de las decisiones y cómo los módulos interactúan entre sí. Siguiendo las directrices del archivo `AGENTS.md`, cada vez que se modifique o añada un módulo, se debe registrar aquí.
 
+## Cambios pendientes de versión
+
+### Formato Pipe y menú de etiquetas
+- `src/config/constants.js` define el formato compartido `┃ TAGS：tag1 tag2 tag3 ┃` para Hitomi y nhentai. Los dos puntos de ancho completo permiten conservar el separador en Windows.
+- `src/core/tags.js` compone el bloque solo cuando hay etiquetas. Al alcanzar el límite de 200 caracteres de `src/utils/dom.js`, reserva espacio para la barra final. La serie y los personajes se añaden después del bloque.
+- `src/ui/modal.js` reutiliza `formatearCadenaTags` para mostrar el ejemplo en el botón y su ayuda. Se actualizaron los ejemplos en la descripción del userscript, el paquete y la documentación.
+
+### Pruebas de la interfaz
+- `src/tests/sites.test.cjs` comprueba el ejemplo y los nombres generados en ambos sitios, la selección de personajes independiente de los tags y el cierre del bloque en nombres largos. También se comprobó con HTML proporcionado por el usuario que el nombre del personaje se extrae sin el contador de galerías.
+
 ## Versión 2.13.0 (Estrategias de Hitomi y nhentai)
 
 ### Contrato y registro de sitios

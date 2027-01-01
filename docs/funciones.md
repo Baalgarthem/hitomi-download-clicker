@@ -27,7 +27,7 @@ Para comprender en detalle las guías pedagógicas del sistema:
 ## 🏷️ Módulo: `src/core/tags.js`
 - **`limpiarNombreTag(rawTag)`**: Remueve símbolos de género (`♀`, `♂`) y prefijos de categoría (`female:`, `male:`, `group:`, etc.).
 - **`formatearCadenaTags(tagsSeleccionados, estiloId)`**: Aplica el estilo de separador elegido (`pipe` `┃`, `angle` `⟨⟩`, `square` `[]`, `paren` `()`).
-- **`obtenerNombreFinalCompleto(opciones)`**: Construye los 3 componentes (`「Autor/Grupo」 Título ┃ tags`) y aplica `sanearNombreArchivoFileSystem()`.
+- **`obtenerNombreFinalCompleto(opciones)`**: Construye los 3 componentes (`「Autor/Grupo」 Título ┃ TAGS：tag1 tag2 tag3 ┃`) y aplica `sanearNombreArchivoFileSystem()`.
 
 ---
 

@@ -15,7 +15,7 @@ hitomi-download-clicker/
 │   │   ├── download.js        # Detección multinivel de botón, inyección de título final y ejecutor
 │   │   ├── memory.js          # Almacenamiento persistente en GM_storage
 │   │   ├── presence.js        # Presencia IPC e intercomunicación entre pestañas (URL, títulos, tags)
-│   │   ├── tags.js            # 🏷️ Extracción y formateador de Tags con delimitador ┃ + tags
+│   │   ├── tags.js            # 🏷️ Formato de etiquetas, incluido ┃ TAGS：tag1 tag2 tag3 ┃
 │   │   ├── gallery.js         # Modelo común de metadatos para la lista y el nombre
 │   │   └── storage.js         # Almacenamiento GM y localStorage
 │   ├── sites/                 # Estrategias por sitio

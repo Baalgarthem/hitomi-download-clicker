@@ -10,7 +10,7 @@ import { resetearEstadoBotonDescarga, actualizarEstadoVisualBotonNativo } from '
 import { renderSiteIcon, obtenerOCrearAnfitrionUI, escapeHtml, inyectarEstilos, leerValorGM, guardarValorGM } from '../utils/dom.js';
 
 import { capitalizarNombre } from '../core/author.js';
-import { limpiarNombreTag } from '../core/tags.js';
+import { formatearCadenaTags, limpiarNombreTag } from '../core/tags.js';
 
 export function aplicarEstilosModal() {
   inyectarEstilos(`
@@ -562,6 +562,7 @@ export function mostrarModalSeleccionTags(tab, callbackGuardar) {
   const todosLosTagsDisponibles = new Set([...groupByTag.keys(), ...tagsSeleccionadosSet]);
 
   const estiloActual = leerValorGM(CLAVES.estiloSeparador, "pipe");
+  const pipeExample = formatearCadenaTags(["tag1", "tag2", "tag3"], "pipe").trim();
   const incluirSerieActual = leerValorGM(CLAVES.incluirSerie, false);
 
 
@@ -633,8 +634,8 @@ export function mostrarModalSeleccionTags(tab, callbackGuardar) {
             📐 Estilo del Separador de Tags:
           </div>
           <div class="hitomi-selector-estilos" id="hitomi-selector-estilos-tags">
-            <button class="hitomi-btn-estilo-tag ${estiloActual === 'pipe' ? 'activo' : ''}" data-estilo="pipe" title="Formato Pipe: Concatenar con ' ┃ tag1 tag2'">
-              ┃ Pipe ( ┃ tags)
+            <button class="hitomi-btn-estilo-tag ${estiloActual === 'pipe' ? 'activo' : ''}" data-estilo="pipe" title="${pipeExample}">
+              Pipe (${pipeExample})
             </button>
             <button class="hitomi-btn-estilo-tag ${estiloActual === 'angle' ? 'activo' : ''}" data-estilo="angle" title="Formato Angular: Envolver entre ' ⟨tag1 tag2⟩'">
               ⟨⟩ Angular ( ⟨tags⟩)

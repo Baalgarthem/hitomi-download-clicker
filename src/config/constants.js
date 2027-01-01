@@ -17,7 +17,7 @@ export const CONFIGURACION = {
 };
 
 export const ESTILOS_SEPARADOR = {
-  pipe: { id: "pipe", label: "┃ Pipe", prefijo: " ┃ ", sufijo: "" },
+  pipe: { id: "pipe", label: "┃ Pipe", prefijo: " ┃ TAGS：", sufijo: " ┃" },
   angle: { id: "angle", label: "⟨⟩ Angular", prefijo: " ⟨", sufijo: "⟩" },
   square: { id: "square", label: "[] Corchete", prefijo: " [", sufijo: "]" },
   paren: { id: "paren", label: "() Paréntesis", prefijo: " (", sufijo: ")" }

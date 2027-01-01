@@ -2,7 +2,7 @@
 // @name         Hitomi Clicker
 // @namespace    https://github.com/Baalgarthem/
 // @version      2.13.0
-// @description  Recorre pestañas abiertas de Hitomi y nhentai y ejecuta descargas automáticas organizando archivos en 3 componentes: 「Autor/Grupo」 Título ┃ tags. Incluye edición de autor y título por ítem, fallback automático a grupo o Unknown en N/A, selección de delimitadores, extensión .cbz, sufijo de serie 【Serie】 y personajes 【Personaje1 Personaje2】, y menú modal de confirmación con IPC.
+// @description  Recorre pestañas abiertas de Hitomi y nhentai y ejecuta descargas automáticas organizando archivos en 3 componentes: 「Autor/Grupo」 Título ┃ TAGS：tag1 tag2 tag3 ┃. Incluye edición de autor y título por ítem, fallback automático a grupo o Unknown en N/A, selección de delimitadores, extensión .cbz, sufijo de serie 【Serie】 y personajes 【Personaje1 Personaje2】, y menú modal de confirmación con IPC.
 // @author       Baalgarthem
 // @icon         https://raw.githubusercontent.com/Baalgarthem/hitomi-download-clicker/principal/media/hitomi-logo.ico
 // @downloadURL  https://raw.githubusercontent.com/Baalgarthem/hitomi-download-clicker/principal/dist/hitomi-download-clicker.user.js
@@ -426,7 +426,7 @@
         }
       };
       ESTILOS_SEPARADOR = {
-        pipe: { id: "pipe", label: "\u2503 Pipe", prefijo: " \u2503 ", sufijo: "" },
+        pipe: { id: "pipe", label: "\u2503 Pipe", prefijo: " \u2503 TAGS\uFF1A", sufijo: " \u2503" },
         angle: { id: "angle", label: "\u27E8\u27E9 Angular", prefijo: " \u27E8", sufijo: "\u27E9" },
         square: { id: "square", label: "[] Corchete", prefijo: " [", sufijo: "]" },
         paren: { id: "paren", label: "() Par\xE9ntesis", prefijo: " (", sufijo: ")" }
@@ -643,8 +643,8 @@
     saneado = saneado.replace(/\s+/g, " ");
     saneado = saneado.replace(/-{2,}/g, "-");
     saneado = saneado.replace(/[\.\s]+$/, "");
-    if (saneado.length > 200) {
-      saneado = saneado.slice(0, 200).trim();
+    if (saneado.length > MAX_FILENAME_LENGTH) {
+      saneado = saneado.slice(0, MAX_FILENAME_LENGTH).trim();
     }
     return saneado;
   }
@@ -661,12 +661,13 @@
     if (icon) return `<img src="${escapeHtml(icon)}" class="hitomi-logo-img" alt="${escapeHtml(name)}" />`;
     return `<span class="hitomi-logo-img hitomi-logo-letter" aria-hidden="true">${escapeHtml(name[0])}</span>`;
   }
-  var esperar, obtenerHora;
+  var esperar, obtenerHora, MAX_FILENAME_LENGTH;
   var init_dom = __esm({
     "src/utils/dom.js"() {
       init_storage();
       esperar = (milisegundos) => new Promise((resolver) => setTimeout(resolver, milisegundos));
       obtenerHora = () => `[${(/* @__PURE__ */ new Date()).toTimeString().slice(0, 8)}]`;
+      MAX_FILENAME_LENGTH = 200;
     }
   });
 
@@ -915,6 +916,22 @@
     const configEstilo = ESTILOS_SEPARADOR[estiloFinal] || ESTILOS_SEPARADOR.pipe;
     return `${configEstilo.prefijo}${tagsValidos.join(" ")}${configEstilo.sufijo}`;
   }
+  function joinTitleAndTags(title, section) {
+    const { prefijo, sufijo } = ESTILOS_SEPARADOR.pipe;
+    if (!section.startsWith(prefijo)) return title + section;
+    const combined = sanearNombreArchivoFileSystem(title + section);
+    if (combined.endsWith(sufijo)) return combined;
+    const base = sanearNombreArchivoFileSystem(title);
+    const tags = sanearNombreArchivoFileSystem(section.slice(prefijo.length, -sufijo.length));
+    if (!tags) return base;
+    const capacity = MAX_FILENAME_LENGTH - prefijo.length - sufijo.length;
+    const firstWordLength = tags.split(" ", 1)[0].length;
+    const visibleTitle = base.slice(0, Math.max(1, capacity - firstWordLength)).trimEnd();
+    const room = capacity - visibleTitle.length;
+    const boundary = tags.length > room ? tags.lastIndexOf(" ", room) : tags.length;
+    const visibleTags = tags.slice(0, boundary > 0 ? boundary : room);
+    return visibleTitle + prefijo + visibleTags + sufijo;
+  }
   function obtenerNombreFinalCompleto(opciones = {}) {
     const {
       tituloOriginal = "",
@@ -937,17 +954,9 @@
       }
     }
     const seccionPersonajes = formatearCadenaPersonajes(personajesSeleccionados);
-    let nombreFinal = `${autorFormateado} ${tituloLimpio}`.trim();
-    if (seccionTags) {
-      nombreFinal = `${nombreFinal}${seccionTags}`;
-    }
-    if (seccionSerie) {
-      nombreFinal = `${nombreFinal}${seccionSerie}`;
-    }
-    if (seccionPersonajes) {
-      nombreFinal = `${nombreFinal}${seccionPersonajes}`;
-    }
-    return sanearNombreArchivoFileSystem(nombreFinal);
+    const base = `${autorFormateado} ${tituloLimpio}`.trim();
+    const taggedTitle = joinTitleAndTags(base, seccionTags);
+    return sanearNombreArchivoFileSystem(taggedTitle + seccionSerie + seccionPersonajes);
   }
   function capitalizarPersonaje(str = "") {
     if (!str || typeof str !== "string") return "";
@@ -1794,6 +1803,7 @@
     }
     const todosLosTagsDisponibles = /* @__PURE__ */ new Set([...groupByTag.keys(), ...tagsSeleccionadosSet]);
     const estiloActual = leerValorGM(CLAVES.estiloSeparador, "pipe");
+    const pipeExample = formatearCadenaTags(["tag1", "tag2", "tag3"], "pipe").trim();
     const incluirSerieActual = leerValorGM(CLAVES.incluirSerie, false);
     function generarHtmlPills() {
       const listaOrdenada = Array.from(todosLosTagsDisponibles);
@@ -1849,8 +1859,8 @@
             \u{1F4D0} Estilo del Separador de Tags:
           </div>
           <div class="hitomi-selector-estilos" id="hitomi-selector-estilos-tags">
-            <button class="hitomi-btn-estilo-tag ${estiloActual === "pipe" ? "activo" : ""}" data-estilo="pipe" title="Formato Pipe: Concatenar con ' \u2503 tag1 tag2'">
-              \u2503 Pipe ( \u2503 tags)
+            <button class="hitomi-btn-estilo-tag ${estiloActual === "pipe" ? "activo" : ""}" data-estilo="pipe" title="${pipeExample}">
+              Pipe (${pipeExample})
             </button>
             <button class="hitomi-btn-estilo-tag ${estiloActual === "angle" ? "activo" : ""}" data-estilo="angle" title="Formato Angular: Envolver entre ' \u27E8tag1 tag2\u27E9'">
               \u27E8\u27E9 Angular ( \u27E8tags\u27E9)

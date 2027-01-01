@@ -59,7 +59,7 @@ No necesitas ir pestaña por pestaña. Desde cualquier pestaña abierta puedes p
 2. **Haz clic en la pastilla flotante** `Hitomi DL` o `nhentai DL` (ubicada en la esquina inferior derecha).
 3. **Revisa el menú emergente**:
    - Ajusta o edita el **Autor** o **Título** si lo deseas.
-   - Haz clic en `🏷️ Tags` si quieres añadir etiquetas como `┃ girls blonde`.
+   - Haz clic en `🏷️ Tags` si quieres añadir etiquetas como `┃ TAGS：tag1 tag2 tag3 ┃`.
    - En Hitomi puedes activar la casilla `.cbz`. En nhentai elige `ZIP` o `CBZ`.
 4. **Presiona ▶ Iniciar Descarga**: El script recorrerá todas las pestañas seleccionadas descargando los archivos con sus nombres configurados.
 
