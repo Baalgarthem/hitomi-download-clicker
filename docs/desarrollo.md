@@ -2,7 +2,7 @@
 
 Este documento registra los cambios introducidos en el código, documentando la justificación de las decisiones y cómo los módulos interactúan entre sí. Siguiendo las directrices del archivo `AGENTS.md`, cada vez que se modifique o añada un módulo, se debe registrar aquí.
 
-## Cambios pendientes de versión
+## Versión 2.13.1 (Formato Pipe en Hitomi y nhentai)
 
 ### Formato Pipe y menú de etiquetas
 - `src/config/constants.js` define el formato compartido `┃ TAGS：tag1 tag2 tag3 ┃` para Hitomi y nhentai. Los dos puntos de ancho completo permiten conservar el separador en Windows.
