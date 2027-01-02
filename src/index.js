@@ -9,6 +9,7 @@
 // @updateURL    https://raw.githubusercontent.com/Baalgarthem/hitomi-download-clicker/principal/dist/hitomi-download-clicker.user.js
 // @match        https://hitomi.la/*
 // @match        https://nhentai.net/*
+// @grant        unsafeWindow
 // @grant        GM_addStyle
 // @grant        GM_setValue
 // @grant        GM_getValue

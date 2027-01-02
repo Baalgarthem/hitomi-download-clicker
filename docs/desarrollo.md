@@ -4,6 +4,10 @@ Este documento registra los cambios introducidos en el código, documentando la 
 
 ## Cambios pendientes de versión
 
+### Descargas desde el contexto de la página
+- `src/core/download.js` instala los interceptores de enlaces y URL de objetos en el contexto de la página cuando el gestor proporciona `unsafeWindow`. Esto permite observar los enlaces creados por el sitio desde su propio contexto. `src/index.js` solicita el permiso correspondiente. Queda pendiente verificar una descarga real con el gestor de userscripts.
+
+
 ### Resolución de autor y título en nhentai
 - `src/core/gallery.js` consulta `readFallbackAuthor` solo cuando artista y grupo devuelven `Unknown`. El resultado pasa por el mismo formateador de autor para el panel y el archivo.
 - `src/sites/site-strategy.js` ofrece una implementación vacía para los sitios sin créditos adicionales. `src/sites/nhentai.js` reconoce `[Autor]` y `[Grupo (Autor)]` en `.before`. El título procede de `.pretty`. Si falta este elemento, se excluyen `.before` y `.after` de una copia del encabezado.

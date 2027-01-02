@@ -9,6 +9,7 @@
 // @updateURL    https://raw.githubusercontent.com/Baalgarthem/hitomi-download-clicker/principal/dist/hitomi-download-clicker.user.js
 // @match        https://hitomi.la/*
 // @match        https://nhentai.net/*
+// @grant        unsafeWindow
 // @grant        GM_addStyle
 // @grant        GM_setValue
 // @grant        GM_getValue
@@ -1110,9 +1111,11 @@
     try {
       activeSite.prepareLinks(document);
       document.addEventListener("click", interceptClick, true);
-      if (typeof HTMLAnchorElement !== "undefined") {
-        const originalClick = HTMLAnchorElement.prototype.click;
-        HTMLAnchorElement.prototype.click = function(...args) {
+      const page = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
+      const Anchor = page.HTMLAnchorElement;
+      if (Anchor) {
+        const originalClick = Anchor.prototype.click;
+        Anchor.prototype.click = function(...args) {
           try {
             if (esElementoBotonDescarga(this)) {
               const ref = this.getAttribute("download") || this.download || this.getAttribute("href") || this.href || "";
@@ -1123,15 +1126,15 @@
               }
             }
           } catch (err) {
-            console.error("Error en HTMLAnchorElement.prototype.click:", err);
+            console.error("Error en Anchor.prototype.click:", err);
           }
           return originalClick.apply(this, args);
         };
         try {
-          const descriptor = Object.getOwnPropertyDescriptor(HTMLAnchorElement.prototype, "download");
+          const descriptor = Object.getOwnPropertyDescriptor(Anchor.prototype, "download");
           if (descriptor && descriptor.set) {
             const originalSet = descriptor.set;
-            Object.defineProperty(HTMLAnchorElement.prototype, "download", {
+            Object.defineProperty(Anchor.prototype, "download", {
               set: function(valor) {
                 if (esElementoBotonDescarga(this, valor)) {
                   const nombreConExt = generarNombreFinalConExtension(valor || this.href || "");
@@ -1147,8 +1150,8 @@
         } catch {
         }
         try {
-          const originalSetAttribute = HTMLAnchorElement.prototype.setAttribute;
-          HTMLAnchorElement.prototype.setAttribute = function(nombreAtributo, valorAtributo, ...restoArgs) {
+          const originalSetAttribute = Anchor.prototype.setAttribute;
+          Anchor.prototype.setAttribute = function(nombreAtributo, valorAtributo, ...restoArgs) {
             if (typeof nombreAtributo === "string" && nombreAtributo.toLowerCase() === "download") {
               if (esElementoBotonDescarga(this, valorAtributo)) {
                 const nombreConExt = generarNombreFinalConExtension(valorAtributo || this.href || "");
@@ -1161,10 +1164,10 @@
         } catch {
         }
       }
-      if (typeof window !== "undefined" && window.URL && typeof window.URL.createObjectURL === "function") {
+      if (typeof window !== "undefined" && page.URL && typeof page.URL.createObjectURL === "function") {
         try {
-          const originalCreateObjectURL = window.URL.createObjectURL;
-          window.URL.createObjectURL = function(object) {
+          const originalCreateObjectURL = page.URL.createObjectURL;
+          page.URL.createObjectURL = function(object) {
             const url = originalCreateObjectURL.call(this, object);
             try {
               setTimeout(() => {
