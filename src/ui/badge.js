@@ -16,6 +16,7 @@ export function marcarBotonComoProcesado(boton, esForzado = false) {
     boton.style.cursor = "not-allowed";
 
     activeSite.updateDownloaderState?.(document, true, debeSerForzado);
+    activeSite.updateDownloaderState?.(document, true, debeSerForzado);
     if (activeSite.id === "nhentai") {
       boton.querySelector(".hitomi-badge-procesado")?.remove();
       return;

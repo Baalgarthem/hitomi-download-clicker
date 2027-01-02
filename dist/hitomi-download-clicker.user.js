@@ -833,6 +833,7 @@
       boton.style.opacity = "0.75";
       boton.style.cursor = "not-allowed";
       activeSite.updateDownloaderState?.(document, true, debeSerForzado);
+      activeSite.updateDownloaderState?.(document, true, debeSerForzado);
       if (activeSite.id === "nhentai") {
         boton.querySelector(".hitomi-badge-procesado")?.remove();
         return;
