@@ -8,10 +8,10 @@ import { capitalizarPersonaje, capitalizarSerie, limpiarNombreTag } from './tags
  */
 export function readGallery(site, doc) {
   const metadata = site.readMetadata(doc);
-  let autor = obtenerAutorOEstadoInicial(metadata.artists, metadata.groups);
-  if (autor === "Unknown") {
-    autor = obtenerAutorOEstadoInicial([site.readFallbackAuthor(doc)]);
-  }
+  const artist = obtenerAutorOEstadoInicial(metadata.artists);
+  const group = obtenerAutorOEstadoInicial([], metadata.groups);
+  const titleAuthor = artist === "Unknown" ? site.readFallbackAuthor(doc, group !== "Unknown") : "";
+  const autor = artist !== "Unknown" ? artist : obtenerAutorOEstadoInicial([titleAuthor], metadata.groups);
   const titulo = site.readTitle(doc, autor);
   const serie = metadata.series.map(capitalizarSerie).filter(Boolean).join(", ");
   const personajesDisponibles = [...new Set(metadata.characters.map(capitalizarPersonaje).filter(Boolean))];

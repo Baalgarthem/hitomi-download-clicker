@@ -4,6 +4,11 @@ Este documento registra los cambios introducidos en el código, documentando la 
 
 ## Cambios pendientes de versión
 
+### Créditos y botón de nhentai
+- `src/core/gallery.js` conserva el artista de las etiquetas cuando existe. Si falta, `src/sites/nhentai.js` reconoce el artista de `[Grupo (Autor)]` antes de usar el grupo. El título procede de `.pretty`.
+- La estrategia muestra un botón personalizado con el fondo «nhentai downloader» que abre el panel compartido. El botón nativo permanece disponible para seleccionar ZIP y CBZ.
+
+
 ### Descargas desde el contexto de la página
 - `src/core/download.js` instala los interceptores de enlaces y URL de objetos en el contexto de la página cuando el gestor proporciona `unsafeWindow`. Esto permite observar los enlaces creados por el sitio desde su propio contexto. `src/index.js` solicita el permiso correspondiente. Queda pendiente verificar una descarga real con el gestor de userscripts.
 
@@ -458,3 +463,6 @@ Este documento registra los cambios introducidos en el código, documentando la 
 ## `src/core/presence.js`
 - Transmisión IPC de tags disponibles, tags seleccionados y estilo de separador en las órdenes distribuidas entre pestañas.
 
+
+### Símbolos de nombres de archivo
+- `src/utils/dom.js` convierte los caracteres prohibidos por Windows a sus equivalentes de ancho completo, incluidos `:` y `?`.

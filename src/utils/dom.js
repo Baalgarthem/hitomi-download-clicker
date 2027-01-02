@@ -114,14 +114,13 @@ export function sanearNombreArchivoFileSystem(nombre = "") {
 
   let saneado = nombre.trim();
 
-  // 1. Reemplazar barras / y \ por guion medio seguro
-  saneado = saneado.replace(/[\/\\]/g, "-");
-
-  // 2. Reemplazar dos puntos : por espacio + guion medio
-  saneado = saneado.replace(/:/g, " -");
-
-  // 3. Reemplazar caracteres prohibidos en Windows/Linux (\0-\x1F, *, ?, ", <, >, |)
-  saneado = saneado.replace(/[\x00-\x1F\*\?"<>\|]/g, "");
+  // Preserve punctuation using Windows-compatible fullwidth characters.
+  const replacements = {
+    "/": "／", "\\": "＼", ":": "：", "*": "＊", "?": "？",
+    '"': "＂", "<": "＜", ">": "＞", "|": "｜"
+  };
+  saneado = saneado.replace(/[/\\:*?"<>|]/g, character => replacements[character]);
+  saneado = saneado.replace(/[\x00-\x1F]/g, "");
 
   // 4. Normalizar comillas y caracteres problémicos adicionales
   saneado = saneado.replace(/[\u201C\u201D]/g, "'");

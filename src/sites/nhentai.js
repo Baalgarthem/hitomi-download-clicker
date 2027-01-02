@@ -69,14 +69,15 @@ export class NHentaiStrategy extends SiteStrategy {
     return Object.fromEntries(Object.entries(values).map(([key, names]) => [key, [...names]]));
   }
 
-  readFallbackAuthor(doc) {
-    const before = doc.querySelector(headingSelector)?.querySelector(".before")?.textContent;
+  readFallbackAuthor(doc, hasGroup = false) {
+    const heading = doc.querySelector(headingSelector);
+    const before = heading?.querySelector(".before")?.textContent;
     // A convention code can precede the final [Artist] or [Group (Artist)] credit.
     const credit = before?.match(/\[([^\[\]]+)\]\s*$/u)?.[1].trim();
     if (!credit) return "";
-    const artist = credit.match(/^[^()]+\(([^()]+)\)$/u)?.[1];
+    const artist = credit.match(/^[^()]+\s*\(\s*([^()]+?)\s*\)$/u)?.[1];
     if (artist) return artist.trim();
-    return /[()]/u.test(credit) ? "" : credit;
+    return hasGroup || /[()]/u.test(credit) ? "" : credit;
   }
 
   readTitle(doc) {
@@ -94,7 +95,33 @@ export class NHentaiStrategy extends SiteStrategy {
   findDownloadButton(doc, isVisible) {
     if (!isGallery(doc)) return null;
     const trigger = doc.querySelector(triggerSelector);
+    if (enabled(trigger)) this.mountDownloader(trigger);
     return enabled(trigger) && isVisible(trigger) ? trigger : null;
+  }
+
+  mountDownloader(trigger) {
+    const doc = trigger.ownerDocument;
+    if (doc.getElementById("nhentai-custom-downloader")) return;
+    const wrapper = trigger.closest("#download-wrapper") || trigger;
+    const button = doc.createElement("button");
+    button.id = "nhentai-custom-downloader";
+    button.type = "button";
+    button.textContent = "Descargar";
+    button.setAttribute("aria-label", "Abrir nhentai downloader");
+    button.style.cssText = "position:relative;overflow:hidden;isolation:isolate;cursor:pointer;padding:10px 18px;border:1px solid #e75b83;border-radius:8px;background:#a82050;color:white;font-weight:700;";
+    const ghost = doc.createElement("span");
+    ghost.textContent = "nhentai downloader";
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.style.cssText = "position:absolute;inset:0;z-index:-1;display:grid;place-items:center;white-space:nowrap;font-size:18px;opacity:.22;pointer-events:none;";
+    button.prepend(ghost);
+    button.addEventListener("click", () => doc.getElementById("hitomi-clicker-pastilla")?.click());
+    wrapper.insertAdjacentElement("afterend", button);
+    // Keep the native control available for programmatic ZIP and CBZ selection.
+    wrapper.style.position = "absolute";
+    wrapper.style.clipPath = "inset(50%)";
+    wrapper.style.pointerEvents = "none";
+    wrapper.setAttribute("aria-hidden", "true");
+    trigger.tabIndex = -1;
   }
 
   async resolveAction(trigger, format, isVisible) {
