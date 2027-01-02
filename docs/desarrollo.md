@@ -466,3 +466,8 @@ Este documento registra los cambios introducidos en el código, documentando la 
 
 ### Símbolos de nombres de archivo
 - `src/utils/dom.js` convierte los caracteres prohibidos por Windows a sus equivalentes de ancho completo, incluidos `:` y `?`.
+
+### Estado del botón personalizado
+- `src/ui/badge.js` sincroniza el botón de nhentai con la memoria. Se bloquea tras iniciar la descarga y muestra Descargado o Re-descargado. Limpiar memoria lo habilita de nuevo. El panel flotante permite solicitar redescargas.
+
+- En nhentai el distintivo se integra en el botón personalizado. Hitomi conserva su distintivo habitual.

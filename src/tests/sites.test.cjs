@@ -153,7 +153,8 @@ test("nhentai groups metadata and clicks the requested native CBZ item", async (
   await page.click(confirm);
   assert.equal((await download).suggestedFilename(), "「Studio」 Atlas 3 ┃ TAGS：sky blue comic english ┃ 【Space Opera】 【Alex】.cbz");
   assert.deepEqual(await page.evaluate(() => actions), ["open", "CBZ"]);
-  assert.equal(await page.locator("#download .hitomi-badge-procesado").count(), 1);
+  assert.equal(await page.locator(".hitomi-badge-procesado").count(), 0);
+  await page.waitForFunction(() => document.querySelector("#nhentai-custom-downloader").disabled);
 });
 
 test("opening the menu and choosing Torrent do not count as downloads, ZIP works with an open menu", async () => {
@@ -245,7 +246,7 @@ test("manual format, duplicate prevention, and forced redownload use the actual 
   const forced = page.waitForEvent("download");
   await page.click(confirm);
   assert.equal((await forced).suggestedFilename(), "「Studio」 Atlas 2.zip");
-  assert.match(await page.innerText(".hitomi-badge-procesado"), /Re-descargado/);
+  assert.equal(await page.innerText(".nhentai-downloader-label"), "Re-descargado");
 });
 
 test("native blocking applies to selections and allows the panel to drive the same menu", async () => {
@@ -258,7 +259,7 @@ test("native blocking applies to selections and allows the panel to drive the sa
   assert.deepEqual(await page.evaluate(() => actions), ["open"]);
   await openPanel(page);
   await page.click(confirm);
-  await page.waitForSelector(".hitomi-badge-procesado");
+  await page.waitForFunction(() => document.querySelector(".nhentai-downloader-label")?.textContent === "Descargado");
   assert.deepEqual(await page.evaluate(() => actions), ["open", "ZIP"]);
 });
 
@@ -267,12 +268,12 @@ test("navigation in the same tab clears gallery edits and badges", async () => {
   await openPanel(page);
   await page.fill(".hitomi-input-titulo-item", "Custom");
   await page.click(confirm);
-  await page.waitForSelector(".hitomi-badge-procesado");
+  await page.waitForFunction(() => document.querySelector(".nhentai-downloader-label")?.textContent === "Descargado");
   await page.evaluate(() => {
     history.pushState({}, "", "/g/102/");
     document.querySelector(".pretty").textContent = "Different gallery";
   });
-  await page.waitForSelector(".hitomi-badge-procesado", { state: "detached" });
+  await page.waitForFunction(() => document.querySelector(".nhentai-downloader-label")?.textContent === "Descargar");
   await openPanel(page);
   assert.equal(await page.inputValue(".hitomi-input-titulo-item"), "Different gallery");
 });
@@ -318,6 +319,12 @@ test("nhentai custom downloader opens the panel and retains native format action
   await page.click(confirm);
   assert.equal((await download).suggestedFilename(), "「Studio」 Atlas 2.cbz");
   assert.deepEqual(await page.evaluate(() => actions), ["open", "CBZ"]);
+  await page.waitForFunction(() => document.querySelector("#nhentai-custom-downloader").disabled);
+  assert.equal(await page.locator(".nhentai-downloader-label").textContent(), "Descargado");
+  await page.click(pill);
+  await page.click("#hitomi-btn-limpiar-memoria");
+  await page.waitForFunction(() => !document.querySelector("#nhentai-custom-downloader").disabled);
+  assert.equal(await page.locator(".nhentai-downloader-label").textContent(), "Descargar");
 });
 
 test("filename punctuation is preserved as fullwidth characters", async () => {

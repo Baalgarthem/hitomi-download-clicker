@@ -106,7 +106,10 @@ export class NHentaiStrategy extends SiteStrategy {
     const button = doc.createElement("button");
     button.id = "nhentai-custom-downloader";
     button.type = "button";
-    button.textContent = "Descargar";
+    const label = doc.createElement("span");
+    label.className = "nhentai-downloader-label";
+    label.textContent = "Descargar";
+    button.appendChild(label);
     button.setAttribute("aria-label", "Abrir nhentai downloader");
     button.style.cssText = "position:relative;overflow:hidden;isolation:isolate;cursor:pointer;padding:10px 18px;border:1px solid #e75b83;border-radius:8px;background:#a82050;color:white;font-weight:700;";
     const ghost = doc.createElement("span");
@@ -122,6 +125,19 @@ export class NHentaiStrategy extends SiteStrategy {
     wrapper.style.pointerEvents = "none";
     wrapper.setAttribute("aria-hidden", "true");
     trigger.tabIndex = -1;
+  }
+
+  updateDownloaderState(doc, processed, forced = false) {
+    const button = doc.getElementById("nhentai-custom-downloader");
+    if (!button) return;
+    const label = button.querySelector(".nhentai-downloader-label");
+    const text = processed ? (forced ? "Re-descargado" : "Descargado") : "Descargar";
+    if (label.textContent !== text) label.textContent = text;
+    button.disabled = processed;
+    button.setAttribute("aria-label", text);
+    button.style.cursor = processed ? "not-allowed" : "pointer";
+    button.style.background = processed ? "#355d49" : "#a82050";
+    button.style.borderColor = processed ? "#58a879" : "#e75b83";
   }
 
   async resolveAction(trigger, format, isVisible) {

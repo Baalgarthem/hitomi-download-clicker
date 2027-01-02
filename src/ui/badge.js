@@ -15,6 +15,11 @@ export function marcarBotonComoProcesado(boton, esForzado = false) {
     boton.style.opacity = "0.75";
     boton.style.cursor = "not-allowed";
 
+    activeSite.updateDownloaderState?.(document, true, debeSerForzado);
+    if (activeSite.id === "nhentai") {
+      boton.querySelector(".hitomi-badge-procesado")?.remove();
+      return;
+    }
     const badgeBloqueado = boton.querySelector(".hitomi-badge-bloqueado");
     if (badgeBloqueado) badgeBloqueado.remove();
 
@@ -43,6 +48,7 @@ export function resetearEstadoBotonDescarga() {
       boton.style.cursor = "";
       const badge = boton.querySelector(".hitomi-badge-procesado");
       if (badge) badge.remove();
+      activeSite.updateDownloaderState?.(document, false);
       actualizarEstadoVisualBotonNativo(boton);
     }
   } catch (e) {
