@@ -474,3 +474,6 @@ Este documento registra los cambios introducidos en el código, documentando la 
 
 ### Nombre de descarga asíncrona
 - `src/core/download.js` conserva el nombre pendiente durante la generación del archivo. Los enlaces asociados a URLs de objetos reciben el nombre al hacer clic o despachar el evento. Se añadió una prueba con un enlace separado del documento.
+
+### Guardado mediante el gestor
+- Para archivos Blob de nhentai, `src/core/download.js` solicita el guardado con el nombre configurado mediante `GM_download`. Si el gestor falla, intenta el enlace nativo. `src/index.js` declara el permiso.

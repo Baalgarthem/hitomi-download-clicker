@@ -10,6 +10,7 @@
 // @match        https://hitomi.la/*
 // @match        https://nhentai.net/*
 // @grant        unsafeWindow
+// @grant        GM_download
 // @grant        GM_addStyle
 // @grant        GM_setValue
 // @grant        GM_getValue

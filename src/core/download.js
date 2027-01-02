@@ -111,6 +111,32 @@ function pendingFilename(link) {
   return "";
 }
 
+// Save nhentai archives through the userscript manager when available.
+function saveManagedArchive(link, fallback) {
+  if (activeSite.id !== "nhentai" || typeof GM_download !== "function") return false;
+  const url = link.href;
+  const request = pendingArchive;
+  if (!request || Date.now() > request.expires || !url.startsWith("blob:")) return false;
+  const filename = pendingFilename(link);
+  if (!filename) return false;
+
+  pendingArchive = null;
+  let recovered = false;
+  const recover = () => {
+    if (recovered) return;
+    recovered = true;
+    link.setAttribute("download", filename);
+    fallback();
+  };
+  try {
+    GM_download({ url, name: filename, onerror: recover, ontimeout: recover });
+    return true;
+  } catch {
+    recover();
+    return true;
+  }
+}
+
 let interceptorRegistrado = false;
 
 export function interceptarDescargasNativas() {
@@ -127,6 +153,7 @@ export function interceptarDescargasNativas() {
       // 2. Prototype .click override
       const originalClick = Anchor.prototype.click;
       Anchor.prototype.click = function (...args) {
+        if (saveManagedArchive(this, () => originalClick.apply(this, args))) return;
         try {
           const pending = pendingFilename(this);
           if (pending) {
@@ -149,6 +176,7 @@ export function interceptarDescargasNativas() {
       // Some save helpers dispatch a click on a detached anchor.
       const originalDispatch = Anchor.prototype.dispatchEvent;
       Anchor.prototype.dispatchEvent = function (event) {
+        if (event.type === "click" && saveManagedArchive(this, () => originalDispatch.call(this, event))) return true;
         if (event.type === "click") {
           const filename = pendingFilename(this);
           if (filename) this.download = filename;

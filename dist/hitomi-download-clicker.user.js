@@ -10,6 +10,7 @@
 // @match        https://hitomi.la/*
 // @match        https://nhentai.net/*
 // @grant        unsafeWindow
+// @grant        GM_download
 // @grant        GM_addStyle
 // @grant        GM_setValue
 // @grant        GM_getValue
@@ -1176,6 +1177,29 @@
     if (request.urls.has(href) || /\.(zip|cbz)(?:[?#]|$)/i.test(download) || /\.(zip|cbz)(?:[?#]|$)/i.test(href)) return request.filename;
     return "";
   }
+  function saveManagedArchive(link, fallback) {
+    if (activeSite.id !== "nhentai" || typeof GM_download !== "function") return false;
+    const url = link.href;
+    const request = pendingArchive;
+    if (!request || Date.now() > request.expires || !url.startsWith("blob:")) return false;
+    const filename = pendingFilename(link);
+    if (!filename) return false;
+    pendingArchive = null;
+    let recovered = false;
+    const recover = () => {
+      if (recovered) return;
+      recovered = true;
+      link.setAttribute("download", filename);
+      fallback();
+    };
+    try {
+      GM_download({ url, name: filename, onerror: recover, ontimeout: recover });
+      return true;
+    } catch {
+      recover();
+      return true;
+    }
+  }
   function interceptarDescargasNativas() {
     if (interceptorRegistrado) return;
     interceptorRegistrado = true;
@@ -1187,6 +1211,7 @@
       if (Anchor) {
         const originalClick = Anchor.prototype.click;
         Anchor.prototype.click = function(...args) {
+          if (saveManagedArchive(this, () => originalClick.apply(this, args))) return;
           try {
             const pending = pendingFilename(this);
             if (pending) {
@@ -1207,6 +1232,7 @@
         };
         const originalDispatch = Anchor.prototype.dispatchEvent;
         Anchor.prototype.dispatchEvent = function(event) {
+          if (event.type === "click" && saveManagedArchive(this, () => originalDispatch.call(this, event))) return true;
           if (event.type === "click") {
             const filename = pendingFilename(this);
             if (filename) this.download = filename;

@@ -366,3 +366,26 @@ test("asynchronous native blob downloads retain the configured filename", async 
   await page.click(confirm);
   assert.equal((await download).suggestedFilename(), "「Studio」 Configured title.zip");
 });
+
+test("nhentai passes the configured filename to the download manager", async () => {
+  const page = await openPage(nhentai, gallery, () => {
+    window.managerCalls = [];
+    window.GM_download = options => {
+      managerCalls.push({name: options.name, url: options.url});
+      const link = document.createElement("a");
+      link.href = options.url;
+      link.download = options.name;
+      link.click();
+    };
+  });
+  await page.evaluate(setupMenu);
+  await openPanel(page);
+  await page.fill(".hitomi-input-titulo-item", "Configured title");
+  const download = page.waitForEvent("download");
+  await page.click(confirm);
+  assert.equal((await download).suggestedFilename(), "「Studio」 Configured title.zip");
+  const calls = await page.evaluate(() => managerCalls);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, "「Studio」 Configured title.zip");
+  assert.match(calls[0].url, /^blob:/);
+});
