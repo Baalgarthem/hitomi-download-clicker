@@ -91,6 +91,26 @@ function interceptClick(event) {
   applyFilename(target, generarNombreFinalConExtension(ref));
 }
 
+// Native sites may create the save link after the click resolves.
+let pendingArchive = null;
+
+function prepareArchive(filename) {
+  const request = { filename, expires: Date.now() + 120000, urls: new Set() };
+  pendingArchive = request;
+  return request;
+}
+
+function pendingFilename(link) {
+  const request = pendingArchive;
+  if (!request || Date.now() > request.expires) return "";
+  const href = link.getAttribute("href") || "";
+  const download = link.getAttribute("download") || "";
+  if (/torrent|^magnet:/i.test(href + " " + download)) return "";
+  if (request.urls.has(href) || /\.(zip|cbz)(?:[?#]|$)/i.test(download) ||
+      /\.(zip|cbz)(?:[?#]|$)/i.test(href)) return request.filename;
+  return "";
+}
+
 let interceptorRegistrado = false;
 
 export function interceptarDescargasNativas() {
@@ -108,7 +128,11 @@ export function interceptarDescargasNativas() {
       const originalClick = Anchor.prototype.click;
       Anchor.prototype.click = function (...args) {
         try {
-          if (esElementoBotonDescarga(this)) {
+          const pending = pendingFilename(this);
+          if (pending) {
+            this.setAttribute("download", pending);
+            this.download = pending;
+          } else if (esElementoBotonDescarga(this)) {
             const ref = this.getAttribute("download") || this.download || this.getAttribute("href") || this.href || "";
             const nombreConExt = generarNombreFinalConExtension(ref);
             if (nombreConExt) {
@@ -120,6 +144,16 @@ export function interceptarDescargasNativas() {
           console.error("Error en Anchor.prototype.click:", err);
         }
         return originalClick.apply(this, args);
+      };
+
+      // Some save helpers dispatch a click on a detached anchor.
+      const originalDispatch = Anchor.prototype.dispatchEvent;
+      Anchor.prototype.dispatchEvent = function (event) {
+        if (event.type === "click") {
+          const filename = pendingFilename(this);
+          if (filename) this.download = filename;
+        }
+        return originalDispatch.call(this, event);
       };
 
       // 3. Property descriptor setter override for .download
@@ -165,6 +199,7 @@ export function interceptarDescargasNativas() {
         const originalCreateObjectURL = page.URL.createObjectURL;
         page.URL.createObjectURL = function (object) {
           const url = originalCreateObjectURL.call(this, object);
+          if (pendingArchive && Date.now() <= pendingArchive.expires) pendingArchive.urls.add(url);
           try {
             setTimeout(() => {
               for (const link of document.querySelectorAll(`a[href="${url}"]`)) {
@@ -203,12 +238,14 @@ function confirmarYEjecutarClic(action, options) {
     applyFilename(action, filename);
   }
 
+  const request = prepareArchive(filename);
   let clicked = false;
   const confirmClick = () => { clicked = true; };
   action.addEventListener("click", confirmClick, { capture: true, once: true });
   ESTADO.permitirClicForzado = true;
   try {
     action.click();
+    if (!clicked && pendingArchive === request) pendingArchive = null;
     return clicked;
   } finally {
     ESTADO.permitirClicForzado = false;

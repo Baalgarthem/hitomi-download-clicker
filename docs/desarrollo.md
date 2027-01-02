@@ -471,3 +471,6 @@ Este documento registra los cambios introducidos en el código, documentando la 
 - `src/ui/badge.js` sincroniza el botón de nhentai con la memoria. Se bloquea tras iniciar la descarga y muestra Descargado o Re-descargado. Limpiar memoria lo habilita de nuevo. El panel flotante permite solicitar redescargas.
 
 - En nhentai el distintivo se integra en el botón personalizado. Hitomi conserva su distintivo habitual.
+
+### Nombre de descarga asíncrona
+- `src/core/download.js` conserva el nombre pendiente durante la generación del archivo. Los enlaces asociados a URLs de objetos reciben el nombre al hacer clic o despachar el evento. Se añadió una prueba con un enlace separado del documento.

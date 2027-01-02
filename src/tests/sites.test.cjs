@@ -336,3 +336,33 @@ test("filename punctuation is preserved as fullwidth characters", async () => {
   const name = (await download).suggestedFilename();
   assert.equal(name, '「Studio」 Title： Why？ ／ ＼ ＊ ＂ ＜ ＞ ｜.zip');
 });
+
+test("asynchronous native blob downloads retain the configured filename", async () => {
+  const page = await openPage(nhentai, gallery, setupMenu);
+  await page.evaluate(() => {
+    document.querySelector("#download").onclick = () => {
+      const menu = document.createElement("div");
+      menu.className = "download-menu";
+      menu.role = "menu";
+      const item = document.createElement("button");
+      item.className = "download-menu-item";
+      item.role = "menuitem";
+      item.textContent = "ZIP";
+      item.onclick = () => {
+        setTimeout(() => {
+          const link = document.createElement("a");
+          link.href = URL.createObjectURL(new Blob(["archive"]));
+          link.download = "native-title.zip";
+          link.dispatchEvent(new MouseEvent("click"));
+        }, 200);
+      };
+      menu.append(item);
+      document.querySelector("#download").after(menu);
+    };
+  });
+  await openPanel(page);
+  await page.fill(".hitomi-input-titulo-item", "Configured title");
+  const download = page.waitForEvent("download");
+  await page.click(confirm);
+  assert.equal((await download).suggestedFilename(), "「Studio」 Configured title.zip");
+});

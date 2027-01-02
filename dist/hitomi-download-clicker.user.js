@@ -1162,6 +1162,20 @@
     const ref = target.getAttribute("download") || target.getAttribute("href") || "";
     applyFilename(target, generarNombreFinalConExtension(ref));
   }
+  function prepareArchive(filename) {
+    const request = { filename, expires: Date.now() + 12e4, urls: /* @__PURE__ */ new Set() };
+    pendingArchive = request;
+    return request;
+  }
+  function pendingFilename(link) {
+    const request = pendingArchive;
+    if (!request || Date.now() > request.expires) return "";
+    const href = link.getAttribute("href") || "";
+    const download = link.getAttribute("download") || "";
+    if (/torrent|^magnet:/i.test(href + " " + download)) return "";
+    if (request.urls.has(href) || /\.(zip|cbz)(?:[?#]|$)/i.test(download) || /\.(zip|cbz)(?:[?#]|$)/i.test(href)) return request.filename;
+    return "";
+  }
   function interceptarDescargasNativas() {
     if (interceptorRegistrado) return;
     interceptorRegistrado = true;
@@ -1174,7 +1188,11 @@
         const originalClick = Anchor.prototype.click;
         Anchor.prototype.click = function(...args) {
           try {
-            if (esElementoBotonDescarga(this)) {
+            const pending = pendingFilename(this);
+            if (pending) {
+              this.setAttribute("download", pending);
+              this.download = pending;
+            } else if (esElementoBotonDescarga(this)) {
               const ref = this.getAttribute("download") || this.download || this.getAttribute("href") || this.href || "";
               const nombreConExt = generarNombreFinalConExtension(ref);
               if (nombreConExt) {
@@ -1186,6 +1204,14 @@
             console.error("Error en Anchor.prototype.click:", err);
           }
           return originalClick.apply(this, args);
+        };
+        const originalDispatch = Anchor.prototype.dispatchEvent;
+        Anchor.prototype.dispatchEvent = function(event) {
+          if (event.type === "click") {
+            const filename = pendingFilename(this);
+            if (filename) this.download = filename;
+          }
+          return originalDispatch.call(this, event);
         };
         try {
           const descriptor = Object.getOwnPropertyDescriptor(Anchor.prototype, "download");
@@ -1226,6 +1252,7 @@
           const originalCreateObjectURL = page.URL.createObjectURL;
           page.URL.createObjectURL = function(object) {
             const url = originalCreateObjectURL.call(this, object);
+            if (pendingArchive && Date.now() <= pendingArchive.expires) pendingArchive.urls.add(url);
             try {
               setTimeout(() => {
                 for (const link of document.querySelectorAll(`a[href="${url}"]`)) {
@@ -1262,6 +1289,7 @@
       action.title = filename;
       applyFilename(action, filename);
     }
+    const request = prepareArchive(filename);
     let clicked = false;
     const confirmClick = () => {
       clicked = true;
@@ -1270,6 +1298,7 @@
     ESTADO.permitirClicForzado = true;
     try {
       action.click();
+      if (!clicked && pendingArchive === request) pendingArchive = null;
       return clicked;
     } finally {
       ESTADO.permitirClicForzado = false;
@@ -1329,7 +1358,7 @@
       return "error";
     }
   }
-  var uiSelector, interceptorRegistrado;
+  var uiSelector, pendingArchive, interceptorRegistrado;
   var init_download = __esm({
     "src/core/download.js"() {
       init_constants();
@@ -1340,6 +1369,7 @@
       init_gallery();
       init_tags();
       uiSelector = `#${CONFIGURACION.ids.anfitrion}`;
+      pendingArchive = null;
       interceptorRegistrado = false;
     }
   });
